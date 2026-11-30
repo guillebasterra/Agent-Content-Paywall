@@ -14,11 +14,12 @@ from app.db import TABLES, Database  # noqa: E402
 
 
 def copy_rows(source: Database, target: Database) -> dict[str, int]:
-    """Parents first, so references hold. Identity ids are left for Postgres to assign, in the same order."""
+    """Parents first, so references hold. Rows go in first-column order (the id where there is one), and
+    identity ids are left for Postgres to assign, in the same order."""
     copied = {}
     for table in TABLES:
         with source._conn() as c:
-            rows = [dict(r) for r in c.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()]
+            rows = [dict(r) for r in c.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()]
         with target._conn() as c:
             for row in rows:
                 if table in Database.SERIAL_TABLES:

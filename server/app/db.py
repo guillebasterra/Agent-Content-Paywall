@@ -6,6 +6,7 @@ ISO text and totals are cast to BIGINT, so results have the same shape on either
 
 import json
 import sqlite3
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from pathlib import Path
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-TABLES = ["writers", "articles", "agents", "purchases", "ledger_entries"]
+TABLES = ["writers", "articles", "agents", "purchases", "ledger_entries", "substack_links", "substack_imports"]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS writers (
@@ -76,6 +77,23 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
     ref               TEXT NOT NULL,
     created_at        TEXT NOT NULL DEFAULT {now},
     UNIQUE (account_type, account_id, kind, ref)
+);
+CREATE TABLE IF NOT EXISTS substack_links (
+    writer_id         TEXT PRIMARY KEY REFERENCES writers(id),
+    handle            TEXT NOT NULL,
+    publication_id    BIGINT NOT NULL,
+    subdomain         TEXT NOT NULL,
+    publication_name  TEXT NOT NULL,
+    code              TEXT NOT NULL,
+    readers           BIGINT,
+    verified_at       TEXT,
+    created_at        TEXT NOT NULL DEFAULT {now}
+);
+CREATE TABLE IF NOT EXISTS substack_imports (
+    post_id           BIGINT PRIMARY KEY,
+    writer_id         TEXT NOT NULL REFERENCES writers(id),
+    article_id        TEXT NOT NULL REFERENCES articles(id),
+    created_at        TEXT NOT NULL DEFAULT {now}
 )
 """
 
@@ -318,6 +336,58 @@ class Database:
                     article.get("storage_path"),
                 ),
             )
+
+    # --- Substack ---
+
+    def substack_link(self, writer_id: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM substack_links WHERE writer_id = ?", (writer_id,)).fetchone()
+        return dict(row) if row else None
+
+    def start_substack_link(self, writer_id: str, *, handle: str, publication: dict, code: str) -> None:
+        """A new code for this writer. Any earlier link, verified or not, is replaced until this one is verified."""
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO substack_links (writer_id, handle, publication_id, subdomain, publication_name, code, verified_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, NULL) ON CONFLICT (writer_id) DO UPDATE SET handle = excluded.handle, "
+                "publication_id = excluded.publication_id, subdomain = excluded.subdomain, "
+                "publication_name = excluded.publication_name, code = excluded.code, readers = NULL, verified_at = NULL",
+                (writer_id, handle, publication["id"], publication["subdomain"], publication["name"], code),
+            )
+
+    def verify_substack_link(self, writer_id: str, readers: int | None) -> None:
+        with self._conn() as c:
+            c.execute(
+                "UPDATE substack_links SET verified_at = ?, readers = ? WHERE writer_id = ?",
+                (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), readers, writer_id),
+            )
+
+    def substack_imports(self, writer_id: str) -> dict[int, str]:
+        """Post id → article id, for this writer's imported posts."""
+        with self._conn() as c:
+            rows = c.execute("SELECT post_id, article_id FROM substack_imports WHERE writer_id = ?", (writer_id,)).fetchall()
+        return {r["post_id"]: r["article_id"] for r in rows}
+
+    def add_imported_article(self, article: dict, post_id: int) -> bool:
+        """The article and its import record together. False if the post was already imported."""
+        with self._conn() as c:
+            if c.execute("SELECT 1 FROM substack_imports WHERE post_id = ?", (post_id,)).fetchone():
+                return False
+            c.execute(
+                "INSERT INTO articles (id, writer_id, title, abstract, body, preview_mode, keywords, "
+                "price_usd_micros, license, train_price_usd_micros, allowed_agents, storage_path) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    article["id"], article["writer_id"], article["title"], article["abstract"], article["body"],
+                    article["preview_mode"], json.dumps(article["keywords"]), article["price_usd_micros"],
+                    article["license"], article["train_price_usd_micros"], json.dumps(article["allowed_agents"]), None,
+                ),
+            )
+            c.execute(
+                "INSERT INTO substack_imports (post_id, writer_id, article_id) VALUES (?, ?, ?)",
+                (post_id, article["writer_id"], article["id"]),
+            )
+        return True
 
     def set_price(self, price_usd_micros: int, article_id: str | None = None) -> int:
         """Reprice one article, or every article when no id is given. Returns how many changed."""

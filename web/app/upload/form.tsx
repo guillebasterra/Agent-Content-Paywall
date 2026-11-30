@@ -153,6 +153,9 @@ export default function UploadForm({ author }: { author: string }) {
       <main className="page upload">
         <form id="upload" className="upload-form" onSubmit={publish}>
           <h1>Upload</h1>
+          <p className="upload-alt">
+            Writing on Substack? <Link href="/upload/substack">Import your free posts</Link> in a few clicks.
+          </p>
           {error && <p className="error" role="alert">{error}</p>}
 
           <div className="field">

@@ -26,8 +26,18 @@ function perMonth(micros: number): string {
  * Sits under the price field: what this price brings in a month for an audience this size,
  * and a suggested price the writer can apply. Numbers come from GET /estimate.
  */
-export default function PricingHelp({ price, onUsePrice }: { price: string; onUsePrice: (price: string) => void }) {
-  const [readers, setReaders] = useState("10,000");
+export default function PricingHelp({
+  price,
+  onUsePrice,
+  initialReaders = 10_000,
+  readersNote,
+}: {
+  price: string;
+  onUsePrice: (price: string) => void;
+  initialReaders?: number;
+  readersNote?: string;
+}) {
+  const [readers, setReaders] = useState(count(initialReaders));
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -73,6 +83,7 @@ export default function PricingHelp({ price, onUsePrice }: { price: string; onUs
         />
         <span>people read your work each month</span>
       </div>
+      {readersNote && <p className="muted small">{readersNote}</p>}
 
       {!readersOk && <p className="muted small">Enter how many people read your work each month, as a whole number.</p>}
       {readersOk && !priceOk && <p className="muted small">Enter a price to see what it brings in.</p>}

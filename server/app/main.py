@@ -39,6 +39,7 @@ from .rails.xrpl import XrplRail, pay_to_address
 from .receipts import ReceiptSigner
 from .session import DEMO_WRITER_EMAIL, DEMO_WRITER_ID, DEMO_WRITER_NAME, DemoAuth, SupabaseAuth, current_writer
 from .storage import SupabaseStorage
+from .substack import SubstackClient, SubstackError, html_to_text, is_importable, new_code, owned_publications, parse_handle, readers
 from .stripe_gateway import StripeGateway
 
 log = logging.getLogger("tollgate")
@@ -61,6 +62,17 @@ Writer = Annotated[dict, Depends(current_writer)]
 
 class ProfileUpdate(BaseModel):
     name: str
+
+
+class SubstackStart(BaseModel):
+    handle: str
+    subdomain: str | None = None  # which publication, when the handle admins several
+
+
+class SubstackImport(BaseModel):
+    post_ids: list[int]
+    price_usd: str
+    preview_mode: PreviewMode = "w50"
 
 
 class AgentCreate(BaseModel):
@@ -314,6 +326,7 @@ def create_app(
     storage: SupabaseStorage | None = None,
     stripe_gateway: StripeGateway | None = None,
     base_facilitator=None,
+    substack: SubstackClient | None = None,
 ) -> FastAPI:
     auth = auth or _default_auth()
     on_base = config.PAYMENT_RAIL == "base"
@@ -607,6 +620,147 @@ def create_app(
             "payment": _payment_info(),
             **db.dashboard(writer["id"]),
         }
+
+    # --- Substack: prove the account is yours, then import free posts ---
+    substack = substack or SubstackClient()
+
+    def _substack_status(writer_id: str) -> dict:
+        link = db.substack_link(writer_id)
+        if not link:
+            return {"linked": False}
+        return {
+            "linked": True,
+            "handle": link["handle"],
+            "publication": {"name": link["publication_name"], "subdomain": link["subdomain"]},
+            "code": link["code"],
+            "verified": link["verified_at"] is not None,
+            "readers": link["readers"],
+        }
+
+    def _verified_link(writer_id: str) -> dict:
+        link = db.substack_link(writer_id)
+        if not link or not link["verified_at"]:
+            raise HTTPException(403, "Verify your Substack account first.")
+        return link
+
+    @app.get("/me/substack")
+    def substack_status(writer: Writer):
+        return _substack_status(writer["id"])
+
+    @app.post("/me/substack/link")
+    async def substack_link(body: SubstackStart, writer: Writer):
+        """Look up the handle's publications and issue a code to put in the profile bio."""
+        try:
+            handle = parse_handle(body.handle)
+            profile = await substack.profile(handle)
+        except SubstackError as exc:
+            raise HTTPException(422, str(exc)) from None
+        owned = owned_publications(profile)
+        if not owned:
+            raise HTTPException(422, f"@{handle} isn't listed as an admin of any Substack publication. "
+                                     "If your publications are hidden on your profile, show them and try again.")
+        if body.subdomain:
+            owned = [p for p in owned if p["subdomain"] == body.subdomain]
+            if not owned:
+                raise HTTPException(422, f"@{handle} isn't an admin of that publication.")
+        elif len(owned) > 1:
+            return {"linked": False, "choose": [{"name": p["name"], "subdomain": p["subdomain"]} for p in owned]}
+        db.start_substack_link(writer["id"], handle=profile.get("handle") or handle, publication=owned[0], code=new_code())
+        return _substack_status(writer["id"])
+
+    @app.post("/me/substack/verify")
+    async def substack_verify(writer: Writer):
+        link = db.substack_link(writer["id"])
+        if not link:
+            raise HTTPException(404, "Start by entering your Substack handle.")
+        try:
+            profile = await substack.profile(link["handle"])
+        except SubstackError as exc:
+            raise HTTPException(502, str(exc)) from None
+        if link["code"].casefold() not in str(profile.get("bio") or "").casefold():
+            raise HTTPException(422, f"We couldn't find {link['code']} in @{link['handle']}'s Substack bio yet. "
+                                     "Save your profile on Substack, then try again.")
+        if not any(p["id"] == link["publication_id"] for p in owned_publications(profile)):
+            raise HTTPException(422, f"@{link['handle']} is no longer an admin of {link['publication_name']}.")
+        db.verify_substack_link(writer["id"], readers(profile))
+        return _substack_status(writer["id"])
+
+    @app.get("/me/substack/posts")
+    async def substack_posts(writer: Writer):
+        link = _verified_link(writer["id"])
+        try:
+            posts = await substack.posts(link["subdomain"])
+        except SubstackError as exc:
+            raise HTTPException(502, str(exc)) from None
+        imported = db.substack_imports(writer["id"])
+        return {"posts": [
+            {
+                "id": p["id"],
+                "title": str(p.get("title") or "Untitled"),
+                "subtitle": str(p.get("subtitle") or ""),
+                "date": str(p.get("post_date") or ""),
+                "words": p.get("wordcount") if isinstance(p.get("wordcount"), int) else None,
+                "audience": p.get("audience"),
+                "importable": is_importable(p),
+                "article_id": imported.get(p["id"]),
+            }
+            for p in posts
+            if p.get("publication_id") in (None, link["publication_id"])
+        ]}
+
+    @app.post("/me/substack/import")
+    async def substack_import(body: SubstackImport, writer: Writer):
+        """Fetch each chosen post from Substack (never from the browser) and publish it as an article."""
+        link = _verified_link(writer["id"])
+        if not body.post_ids or len(body.post_ids) > 50:
+            raise HTTPException(422, "Choose between 1 and 50 posts.")
+        price = _usd_field("price_usd", body.price_usd)
+        try:
+            listed = {p["id"]: p for p in await substack.posts(link["subdomain"])}
+        except SubstackError as exc:
+            raise HTTPException(502, str(exc)) from None
+        created, skipped = [], []
+        for post_id in dict.fromkeys(body.post_ids):
+            summary = listed.get(post_id)
+            if not summary or summary.get("publication_id") not in (None, link["publication_id"]):
+                skipped.append({"id": post_id, "reason": "Not one of your recent posts."})
+                continue
+            if not is_importable(summary):
+                skipped.append({"id": post_id, "reason": "Paid or not a written post on Substack."})
+                continue
+            try:
+                post = await substack.post(link["subdomain"], str(summary.get("slug") or ""))
+            except SubstackError as exc:
+                skipped.append({"id": post_id, "reason": str(exc)})
+                continue
+            if post.get("id") != post_id or not is_importable(post):
+                skipped.append({"id": post_id, "reason": "Substack didn't return the full free post."})
+                continue
+            text = html_to_text(str(post.get("body_html") or ""))
+            title = str(post.get("title") or "").strip()[:200]
+            if not text or not title:
+                skipped.append({"id": post_id, "reason": "The post has no text."})
+                continue
+            tags = [str(t.get("name")) for t in post.get("postTags") or [] if isinstance(t, dict) and t.get("name")]
+            abstract = str(post.get("subtitle") or post.get("description") or "").strip()[:500]
+            article = {
+                "id": _unique_id(db, title),
+                "writer_id": writer["id"],
+                "title": title,
+                "abstract": abstract,
+                "body": text,
+                "preview_mode": body.preview_mode,
+                "keywords": tags[:10],
+                "price_usd_micros": price,
+                "license": "ai-input",  # training licenses can't be bought yet
+                "train_price_usd_micros": None,
+                "allowed_agents": ["*"],
+            }
+            if db.add_imported_article(article, post_id):
+                created.append({**listing(db.article(article["id"])), "post_id": post_id})
+            else:
+                skipped.append({"id": post_id, "reason": "Already imported."})
+        return {"created": created, "skipped": skipped}
 
     @app.post("/articles", status_code=201)
     async def create_article(
