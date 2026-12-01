@@ -162,12 +162,15 @@ th.number, td.number { text-align: right; white-space: nowrap; }
 .upload-alt a { color: var(--accent-text); }
 
 /* Pricing help, under the price field on /upload */
-.pricing-help { display: flex; flex-direction: column; gap: 8px; margin-top: -16px; padding: 16px 18px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--wash-2); }
-.pricing-help-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; }
-.pricing-help-readers { width: 13ch; min-height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #ffffff; font-size: 14px; color: var(--ink); }
-.pricing-help-line { font-size: 15px; color: var(--body); }
-.pricing-help-line strong { color: var(--ink); font-weight: 500; }
-.pricing-help-amount { font-size: 20px; font-weight: 400; letter-spacing: -0.02em; color: var(--accent-text) !important; }
+.pricing-help { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--wash-2); }
+.pricing-help-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.pricing-help-title { font-size: 15px; font-weight: 500; }
+.pricing-help-amount { font-size: 28px; line-height: 1.1; font-weight: 300; letter-spacing: -0.03em; color: var(--accent-text); white-space: nowrap; }
+.pricing-help-unit { font-size: 14px; letter-spacing: 0; color: var(--muted); }
+.pricing-help-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--body); }
+.pricing-help-readers { width: 12ch; min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #ffffff; font-size: 13px; color: var(--ink); }
+.pricing-help-note { font-size: 13px; color: var(--muted); }
+.pricing-help-note strong { color: var(--ink); font-weight: 500; }
 .link-button { padding: 0; border: 0; background: none; font: inherit; color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .link-button:hover { color: var(--ink); }
 .pricing-help-how { font-size: 13px; color: var(--muted); }

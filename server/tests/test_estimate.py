@@ -9,13 +9,13 @@ from app.main import create_app
 from tests.test_base import FakeFacilitator
 
 
-def test_one_paid_agent_read_per_reader():
-    assert monthly_earnings(20_000, 10_000, 0) == (10_000, 200_000_000)  # $0.02 × 10,000 = $200
+def test_ten_ai_reads_per_reader():
+    assert monthly_earnings(20_000, 10_000, 0) == (100_000, 2_000_000_000)  # 100,000 AI reads × $0.02 = $2,000
 
 
 def test_fee_is_taken_per_read_like_the_ledger():
     # 10% of $0.000015 is 1.5 micro-dollars, rounded down to 1 on each read.
-    assert monthly_earnings(15, 100, 1_000) == (100, 1_400)
+    assert monthly_earnings(15, 10, 1_000) == (100, 1_400)
 
 
 def test_no_readers_earns_nothing():
@@ -51,9 +51,9 @@ def client(tmp_path, database, monkeypatch):
 
 def test_endpoint_prices_this_price_and_suggests_one(client):
     data = client.get("/estimate", params={"price_usd": "0.40", "monthly_readers": 2_000}).json()
-    assert data["price_usd"] == "0.40" and data["agent_reads"] == 2_000
-    assert data["earned_usd_micros"] == 800_000_000  # $800
-    assert data["suggested"] == {"price_usd": "0.071", "earned_usd_micros": 142_000_000}  # $142
+    assert data["price_usd"] == "0.40" and data["agent_reads"] == 20_000 and data["ai_reads_per_reader"] == 10
+    assert data["earned_usd_micros"] == 8_000_000_000  # 20,000 AI reads × $0.40 = $8,000
+    assert data["suggested"] == {"price_usd": "0.071", "earned_usd_micros": 1_420_000_000}  # $1,420
     assert len(data["how"]) == 3 and "Cloudflare" in data["how"][0]
 
 

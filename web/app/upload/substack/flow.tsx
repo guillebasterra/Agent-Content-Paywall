@@ -307,12 +307,7 @@ export default function SubstackImport() {
                       </fieldset>
                     </div>
 
-                    <PricingHelp
-                      price={price}
-                      onUsePrice={setPrice}
-                      initialReaders={status?.readers || 10_000}
-                      readersNote={status?.readers ? `Filled in from your Substack: about ${count(status.readers)} subscribers.` : undefined}
-                    />
+                    <PricingHelp price={price} onUsePrice={setPrice} initialReaders={status?.readers || 10_000} />
 
                     <p className="muted small substack-tip">
                       Tip: in your Substack settings, turn on the option that asks AI tools not to train on your work.

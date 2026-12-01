@@ -1,20 +1,19 @@
-"""Pricing help for writers: a suggested price for their audience, and what a price brings in a month.
+"""Pricing help for writers: what a price brings in a month, and a suggested price for their audience.
 
-Toll Gate has almost no traffic yet, so this doesn't forecast from its own sales. It assumes about
-one paid agent read for every person who reads the writer's work, which is where web traffic is
-heading, and says so on the page. Money stays in integer micro-dollars, rounded down.
-Figures checked Nov 28, 2026.
+Toll Gate has almost no traffic yet, so this doesn't forecast from its own sales. It assumes AI agents
+read a writer's work AI_READS_PER_READER times for every person who does, and that each AI read pays.
+Money stays in integer micro-dollars, rounded down. Figures checked Nov 30, 2026.
 """
 
-from fractions import Fraction
 from math import isqrt
 
 BPS = 10_000
 MAX_READERS = 100_000_000
 
-# One paid agent read per human read. Bots already make 57.5% of requests for web pages
-# (Cloudflare, 2026). Today about 1 in 31 visits to publisher sites is an AI agent (TollBit, Q4 2025).
-AGENT_READS_PER_HUMAN_READ = Fraction(1)
+# AI reads per human reader. Bots already make 57.5% of requests for web pages (Cloudflare, 2026),
+# AI fetches made while answering users grew 15x in 2025 (Cloudflare Radar), and Cloudflare's CEO
+# expects agent traffic to reach 1,000x human traffic within five years. 10x is the conservative end.
+AI_READS_PER_READER = 10
 
 # A suggested price falls as the audience grows, since a small audience usually means more specialized
 # work: $0.10 a read (the top of what publishers charge AI per page) up to 1,000 readers, then with the
@@ -23,16 +22,15 @@ AGENT_READS_PER_HUMAN_READ = Fraction(1)
 TOP_PRICE, FLOOR_PRICE, NICHE_READERS, STEP = 100_000, 10_000, 1_000, 1_000
 
 HOW = (
-    "Readers are people: your human audience each month. We assume AI agents read your work about as often, "
-    "and each of those AI reads pays your price. "
-    "Bots already make 57.5% of requests for web pages (Cloudflare, 2026); today about 1 in 31 visits "
-    "to publisher sites is an AI agent (TollBit, Q4 2025).",
-    "Monthly earnings = paid AI reads × your price, minus Toll Gate's fee.",
+    f"AI reads = your readers × {AI_READS_PER_READER}. Bots already make 57.5% of requests for web pages "
+    "(Cloudflare, 2026), AI fetches made while answering users grew 15× in 2025 (Cloudflare Radar), and "
+    "Cloudflare's CEO expects agent traffic to reach 1,000× human traffic within five years. "
+    f"{AI_READS_PER_READER}× is the conservative end.",
+    "Earnings = AI reads × your price, minus Toll Gate's fee. Assumes every AI read pays through Toll Gate.",
     "Suggested price: publishers charge AI $0.001–$0.10 a page, and paid content on the x402 Bazaar sells for "
-    "$0.005–$0.02 (Nov 2026). Specialized work for a small audience is worth more per read, so the suggestion is "
-    "$0.10 up to 1,000 readers and falls to $0.01 at 100,000.",
+    "$0.005–$0.02 (Nov 2026). Smaller, specialized audiences sit at the top: $0.10 up to 1,000 readers, "
+    "falling to $0.01 at 100,000.",
 )
-
 
 def suggested_price(monthly_readers: int) -> int:
     if monthly_readers <= NICHE_READERS:
@@ -44,11 +42,11 @@ def suggested_price(monthly_readers: int) -> int:
 
 
 def monthly_earnings(price_usd_micros: int, monthly_readers: int, fee_bps: int) -> tuple[int, int]:
-    """(paid agent reads, writer's earnings after the fee) for one month. The fee is taken per read, like the ledger."""
+    """(AI reads, writer's earnings after the fee) for one month. The fee is taken per read, like the ledger."""
     if price_usd_micros <= 0:
         raise ValueError("price must be positive")
     if not 0 <= monthly_readers <= MAX_READERS:
         raise ValueError(f"monthly readers must be between 0 and {MAX_READERS:,}")
-    reads = int(monthly_readers * AGENT_READS_PER_HUMAN_READ)
+    reads = monthly_readers * AI_READS_PER_READER
     net_per_read = price_usd_micros - price_usd_micros * fee_bps // BPS
     return reads, reads * net_per_read

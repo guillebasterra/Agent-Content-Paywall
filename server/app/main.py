@@ -30,7 +30,7 @@ from . import config
 from .agent_mcp import build_mcp
 from .content import content_hash, format_usd, preview_text, seed_articles, slugify, to_micros, to_xrp, usd_to_drops
 from .db import Database
-from .estimate import HOW, MAX_READERS, monthly_earnings, suggested_price
+from .estimate import AI_READS_PER_READER, HOW, MAX_READERS, monthly_earnings, suggested_price
 from .paywall import agent_name, paywall
 from .rails.base_usdc import BaseUsdcRail
 from .rails.settle import Settlements
@@ -442,6 +442,7 @@ def create_app(
         return {
             "monthly_readers": monthly_readers,
             "price_usd": format_usd(price),
+            "ai_reads_per_reader": AI_READS_PER_READER,
             "agent_reads": reads,
             "earned_usd_micros": earned,
             "suggested": {

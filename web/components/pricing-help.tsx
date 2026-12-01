@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { API_URL, count } from "@/lib/api";
 
 type Estimate = {
-  monthly_readers: number;
   price_usd: string;
+  ai_reads_per_reader: number;
   agent_reads: number;
   earned_usd_micros: number;
   suggested: { price_usd: string; earned_usd_micros: number };
@@ -14,7 +14,6 @@ type Estimate = {
 
 const PRICE = /^\d+(\.\d{1,6})?$/;
 const MAX_READERS = 100_000_000;
-const MARKET_TOP_USD = 0.1; // the top of what publishers charge AI per page
 
 /** Whole dollars from $10 up, cents below. */
 function perMonth(micros: number): string {
@@ -23,19 +22,17 @@ function perMonth(micros: number): string {
 }
 
 /**
- * Sits under the price field: what this price brings in a month for an audience this size,
- * and a suggested price the writer can apply. Numbers come from GET /estimate.
+ * Under the price field: what this price earns a month, as one line of arithmetic, and a suggested
+ * price the writer can apply. The reasoning sits behind "How we calculate". Numbers come from GET /estimate.
  */
 export default function PricingHelp({
   price,
   onUsePrice,
   initialReaders = 10_000,
-  readersNote,
 }: {
   price: string;
   onUsePrice: (price: string) => void;
   initialReaders?: number;
-  readersNote?: string;
 }) {
   const [readers, setReaders] = useState(count(initialReaders));
   const [estimate, setEstimate] = useState<Estimate | null>(null);
@@ -69,9 +66,22 @@ export default function PricingHelp({
   const onSuggested = current && Number(current.suggested.price_usd) === Number(price);
 
   return (
-    <section className="pricing-help" aria-label="Monthly earnings at this price">
-      <div className="pricing-help-title">
-        <label htmlFor="readers">If</label>
+    <section className="pricing-help" aria-label="Estimated earnings at this price">
+      <div className="pricing-help-head">
+        <span className="pricing-help-title">Estimated earnings</span>
+        <span className="pricing-help-amount">
+          {current ? (
+            <>
+              ≈ {perMonth(current.earned_usd_micros)}
+              <span className="pricing-help-unit"> / month</span>
+            </>
+          ) : (
+            "—"
+          )}
+        </span>
+      </div>
+
+      <p className="pricing-help-sum mono">
         <input
           id="readers"
           className="pricing-help-readers mono"
@@ -79,48 +89,37 @@ export default function PricingHelp({
           inputMode="numeric"
           value={readers}
           onChange={(e) => setReaders(e.target.value)}
+          aria-label="People who read your work each month"
           aria-invalid={!readersOk}
         />
-        <span>people read your work each month</span>
-      </div>
-      {readersNote && <p className="muted small">{readersNote}</p>}
+        <span>
+          readers × {current?.ai_reads_per_reader ?? 10} AI reads each × ${priceOk ? price.trim() : "—"}
+        </span>
+      </p>
 
-      {!readersOk && <p className="muted small">Enter how many people read your work each month, as a whole number.</p>}
-      {readersOk && !priceOk && <p className="muted small">Enter a price to see what it brings in.</p>}
-      {failed && readersOk && priceOk && <p className="muted small">The estimate isn&apos;t available right now.</p>}
+      {!readersOk && <p className="pricing-help-note">Enter how many people read your work each month.</p>}
+      {failed && readersOk && priceOk && <p className="pricing-help-note">The estimate isn&apos;t available right now.</p>}
+
+      {current && !onSuggested && (
+        <p className="pricing-help-note">
+          Suggested for this audience: <strong>${current.suggested.price_usd}</strong> (≈{" "}
+          {perMonth(current.suggested.earned_usd_micros)}/month) ·{" "}
+          <button type="button" className="link-button" onClick={() => onUsePrice(current.suggested.price_usd)}>
+            Use it
+          </button>
+        </p>
+      )}
+      {current && onSuggested && <p className="pricing-help-note">This is the suggested price for your audience.</p>}
 
       {current && (
-        <>
-          <p className="pricing-help-line">
-            and AI agents read it as often, that&apos;s {count(current.agent_reads)} paid AI{" "}
-            {current.agent_reads === 1 ? "read" : "reads"}. At ${current.price_usd} each, you&apos;d make about{" "}
-            <strong className="pricing-help-amount">{perMonth(current.earned_usd_micros)}</strong> a month.
-          </p>
-          {Number(price) > MARKET_TOP_USD && (
-            <p className="muted small">
-              That&apos;s above what publishers usually charge AI ($0.001–$0.10 a page), so fewer agents may buy.
-            </p>
-          )}
-          {onSuggested ? (
-            <p className="muted small">This is the suggested price for an audience this size.</p>
-          ) : (
-            <p className="pricing-help-line">
-              Suggested for this audience: <strong>${current.suggested.price_usd}</strong> a read, about{" "}
-              {perMonth(current.suggested.earned_usd_micros)} a month.{" "}
-              <button type="button" className="link-button" onClick={() => onUsePrice(current.suggested.price_usd)}>
-                Use ${current.suggested.price_usd}
-              </button>
-            </p>
-          )}
-          <details className="pricing-help-how">
-            <summary>How this is estimated</summary>
-            <ul>
-              {current.how.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </details>
-        </>
+        <details className="pricing-help-how">
+          <summary>How we calculate</summary>
+          <ul>
+            {current.how.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );
