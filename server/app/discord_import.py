@@ -363,9 +363,9 @@ def build_digest(
         lines.append("")
         lines.extend("> " + line if line.strip() else ">" for line in texts[m["id"]].splitlines())
         seen = set()
-        for embed in m.get("embeds") or []:
+        for embed in m.get("embeds") or []:  # link previews: only the ones whose URL isn't already in the text
             url = embed.get("url")
-            if url and url not in seen:
+            if url and url not in seen and url not in texts[m["id"]]:
                 seen.add(url)
                 title = clean_name(embed.get("title")) if embed.get("title") else ""
                 lines.append(f"Link: {title} — {url}" if title else f"Link: {url}")

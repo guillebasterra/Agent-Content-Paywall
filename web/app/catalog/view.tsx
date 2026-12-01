@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import Tile from "@/components/tile";
-import { API_URL, type Article, reads, usd } from "@/lib/api";
+import { API_URL, type Article, count, reads, usd } from "@/lib/api";
 
 const SEARCH_DELAY_MS = 250;
 
@@ -58,6 +58,12 @@ export default function CatalogView() {
           <Link key={article.id} href={`/articles/${encodeURIComponent(article.id)}`} className="tile">
             <Tile title={article.title} clear={article.preview || article.abstract}>
               <span className="strong">{article.author}</span>
+              {article.discord && (
+                <span className="muted">
+                  Discord · {count(article.discord.messages)} messages
+                  {article.discord.tickers.length > 0 && ` · ${article.discord.tickers.slice(0, 4).map((t) => `$${t}`).join(" ")}`}
+                </span>
+              )}
               <span className="tile-row muted">
                 <span>{usd(article.earned_usd_micros)} earned</span>
                 <span>{reads(article.reads)}</span>

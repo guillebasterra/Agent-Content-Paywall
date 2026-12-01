@@ -221,6 +221,13 @@ def test_each_message_has_author_timestamp_and_link_and_markup_is_readable(disco
     assert "Attachment (not included): chart.png" in d.body and "cdn.discordapp.com" not in d.body
 
 
+def test_a_link_already_in_the_text_is_not_listed_again(discord):
+    discord.post(30, "Read this.\nhttps://example.com/a", embeds=[{"url": "https://example.com/a", "title": "A"},
+                                                                  {"url": "https://example.com/b", "title": "B"}])
+    body = digest(discord).body
+    assert "Link: A" not in body and "Link: B — https://example.com/b" in body
+
+
 def test_tickers_come_from_cashtags_known_symbols_and_company_names():
     assert tickers_in("Long $nvda and AMD, short Tesla; 英伟达 too") == {"NVDA", "AMD", "TSLA"}
     assert tickers_in("The AI API CEO said USD MCP JSON is the MA") == set()

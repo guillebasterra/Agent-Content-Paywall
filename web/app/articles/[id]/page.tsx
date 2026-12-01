@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Logo from "@/components/logo";
-import { API_URL, type Article, BLURRED_FILLER, PAYMENT_RAIL, reads, usd } from "@/lib/api";
+import { API_URL, type Article, BLURRED_FILLER, PAYMENT_RAIL, count, reads, usd, windowRange, windowRule } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ async function loadArticle(id: string): Promise<Article | null | "unavailable"> 
 }
 
 function terms(article: Article): string {
-  const parts = ["Agents only"];
+  const parts = [article.discord ? "Agents only · live: read from Discord when an agent pays" : "Agents only"];
   parts.push(article.license === "ai-train" ? `read, cite and train · training $${article.train_price_usd} flat` : "read and cite · not for training");
   if (!article.allowed_agents.includes("*")) parts.push(`sold to ${article.allowed_agents.join(", ")}`);
   return parts.join(" · ");
@@ -51,6 +51,19 @@ export default async function ArticlePage({ params }: Props) {
           <span className="muted">{article.author} · {reads(article.reads)} · {usd(article.earned_usd_micros)} earned</span>
           <h1 className="article-title">{article.title}</h1>
           <p className="article-clear">{article.preview || article.abstract}</p>
+          {article.discord && (
+            <section aria-label="What's in the channel now" className="discord-meta">
+              <span className="strong">{article.discord.community} · #{article.discord.channel}</span>
+              <span>
+                {count(article.discord.messages)} messages from {count(article.discord.authors)}{" "}
+                {article.discord.authors === 1 ? "author" : "authors"} in {windowRule(article.discord.window_days, article.discord.delay_hours)}
+              </span>
+              <span className="muted small">{windowRange(article.discord)}</span>
+              {article.discord.tickers.length > 0 && (
+                <span className="mono small">{article.discord.tickers.map((t) => `$${t}`).join(" ")}</span>
+              )}
+            </section>
+          )}
           <p className="article-clear article-blurred" aria-hidden="true">{BLURRED_FILLER}</p>
           <p className="article-clear article-blurred" aria-hidden="true">{BLURRED_FILLER}</p>
           <section aria-label="Access" className="access">

@@ -1,5 +1,20 @@
 export const API_URL = (process.env.NEXT_PUBLIC_TOLLGATE_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
+/** The free metadata of a live Discord channel. Counts and names only: never message text. */
+export type DiscordMeta = {
+  community: string;
+  channel: string;
+  window_start: string;
+  window_end: string;
+  window_days: number;
+  delay_hours: number;
+  messages: number;
+  messages_read: number;
+  authors: number;
+  tickers: string[];
+  fetched_at: string;
+};
+
 export type Article = {
   id: string;
   title: string;
@@ -15,6 +30,8 @@ export type Article = {
   allowed_agents: string[];
   reads: number;
   earned_usd_micros: number;
+  source: "article" | "discord";
+  discord: DiscordMeta | null;
 };
 
 export type Read = {
@@ -41,7 +58,15 @@ export type Dashboard = {
   totals: { reads: number; earned_usd_micros: number; month_usd_micros: number };
   latest: Read | null;
   recent: Read[];
-  pieces: { id: string; title: string; price_usd_micros: number; reads: number; earned_usd_micros: number; agents: string[] }[];
+  pieces: {
+    id: string;
+    title: string;
+    price_usd_micros: number;
+    reads: number;
+    earned_usd_micros: number;
+    agents: string[];
+    discord: DiscordMeta | null;
+  }[];
   by_agent: { name: string; reads: number; earned_usd_micros: number }[];
 };
 
@@ -95,6 +120,19 @@ export function txUrl(read: Pick<Read, "rail" | "network" | "tx_hash">): string 
 
 export function railName(read: Pick<Read, "rail">): string {
   return { base: "USDC on Base", xrpl: "XRPL", stripe: "Stripe credit" }[read.rail] ?? read.rail;
+}
+
+/** "Nov 29 18:00 – Dec 2 18:00 UTC", the window a Discord listing covers. */
+export function windowRange(meta: Pick<DiscordMeta, "window_start" | "window_end">): string {
+  const format = (iso: string) =>
+    new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" });
+  return `${format(meta.window_start)} – ${format(meta.window_end)} UTC`;
+}
+
+/** "3 days, ending 24 hours ago" */
+export function windowRule(days: number, delayHours: number): string {
+  const span = `${days} ${days === 1 ? "day" : "days"}`;
+  return delayHours ? `${span}, ending ${delayHours} ${delayHours === 1 ? "hour" : "hours"} ago` : `the last ${span}`;
 }
 
 export function timeAgo(iso: string, now: number): string {

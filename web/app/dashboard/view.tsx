@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { type Dashboard, type Read, count, railName, reads, shortAddress, timeAgo, txUrl, usd } from "@/lib/api";
+import { type Dashboard, type Read, count, railName, reads, shortAddress, timeAgo, txUrl, usd, windowRule } from "@/lib/api";
 import { writerFetch } from "@/lib/api-client";
 import { setPendingUpload } from "@/lib/pending-upload";
 
@@ -55,6 +55,9 @@ function UploadDrop() {
       </label>
       <Link href="/upload/substack" className="upload-drop-alt">
         Writing on Substack? <span className="underline">Import your free posts</span> →
+      </Link>
+      <Link href="/upload/discord" className="upload-drop-alt">
+        Run a Discord community? <span className="underline">Connect Discord</span> to sell a channel →
       </Link>
     </section>
   );
@@ -181,7 +184,15 @@ export default function DashboardView() {
               <tbody>
                 {data.pieces.map((piece) => (
                   <tr key={piece.id}>
-                    <td className="piece-title"><Link href={`/articles/${encodeURIComponent(piece.id)}`}>{piece.title}</Link></td>
+                    <td className="piece-title">
+                      <Link href={`/articles/${encodeURIComponent(piece.id)}`}>{piece.title}</Link>
+                      {piece.discord && (
+                        <span className="muted small piece-source">
+                          Discord · live, {windowRule(piece.discord.window_days, piece.discord.delay_hours)} ·{" "}
+                          {count(piece.discord.messages)} messages now
+                        </span>
+                      )}
+                    </td>
                     <td>
                       <span className="chips">
                         {piece.agents.map((agent) => <span key={agent} className="chip">{agent}</span>)}
