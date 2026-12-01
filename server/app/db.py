@@ -16,7 +16,10 @@ from pathlib import Path
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-TABLES = ["writers", "articles", "agents", "purchases", "ledger_entries", "substack_links", "substack_imports"]
+TABLES = [
+    "writers", "articles", "agents", "purchases", "ledger_entries", "substack_links", "substack_imports",
+    "discord_links", "discord_listings",
+]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS writers (
@@ -94,6 +97,27 @@ CREATE TABLE IF NOT EXISTS substack_imports (
     writer_id         TEXT NOT NULL REFERENCES writers(id),
     article_id        TEXT NOT NULL REFERENCES articles(id),
     created_at        TEXT NOT NULL DEFAULT {now}
+);
+CREATE TABLE IF NOT EXISTS discord_links (
+    writer_id         TEXT NOT NULL REFERENCES writers(id),
+    guild_id          TEXT NOT NULL,
+    guild_name        TEXT NOT NULL,
+    discord_user_id   TEXT NOT NULL,
+    discord_username  TEXT NOT NULL,
+    access            TEXT NOT NULL,
+    created_at        TEXT NOT NULL DEFAULT {now},
+    PRIMARY KEY (writer_id, guild_id)
+);
+CREATE TABLE IF NOT EXISTS discord_listings (
+    article_id        TEXT PRIMARY KEY REFERENCES articles(id),
+    writer_id         TEXT NOT NULL REFERENCES writers(id),
+    guild_id          TEXT NOT NULL,
+    channel_id        TEXT NOT NULL UNIQUE,
+    window_days       INTEGER NOT NULL,
+    delay_hours       INTEGER NOT NULL,
+    meta              TEXT NOT NULL,
+    refreshed_at      TEXT NOT NULL,
+    created_at        TEXT NOT NULL DEFAULT {now}
 )
 """
 
@@ -139,9 +163,10 @@ USD_UPGRADES = {
 
 ARTICLE_SELECT = """
 SELECT a.*, w.name AS author, w.xrpl_address AS pay_to,
-       COALESCE(p.reads, 0) AS reads, COALESCE(p.earned, 0) AS earned_usd_micros
+       COALESCE(p.reads, 0) AS reads, COALESCE(p.earned, 0) AS earned_usd_micros, d.meta AS discord
 FROM articles a
 JOIN writers w ON w.id = a.writer_id
+LEFT JOIN discord_listings d ON d.article_id = a.id
 LEFT JOIN (
     SELECT article_id, COUNT(*) AS reads, CAST(SUM(amount_usd_micros - fee_usd_micros) AS BIGINT) AS earned
     FROM purchases GROUP BY article_id
@@ -159,6 +184,8 @@ def _article(row) -> dict:
     article = dict(row)
     article["keywords"] = json.loads(article["keywords"])
     article["allowed_agents"] = json.loads(article["allowed_agents"])
+    # A live Discord channel: its free metadata. None for an ordinary article.
+    article["discord"] = json.loads(article["discord"]) if article.get("discord") else None
     return article
 
 
@@ -325,17 +352,21 @@ class Database:
 
     def add_article(self, article: dict) -> None:
         with self._conn() as c:
-            c.execute(
-                "INSERT INTO articles (id, writer_id, title, abstract, body, preview_mode, keywords, "
-                "price_usd_micros, license, train_price_usd_micros, allowed_agents, storage_path) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    article["id"], article["writer_id"], article["title"], article["abstract"], article["body"],
-                    article["preview_mode"], json.dumps(article["keywords"]), article["price_usd_micros"],
-                    article["license"], article["train_price_usd_micros"], json.dumps(article["allowed_agents"]),
-                    article.get("storage_path"),
-                ),
-            )
+            self._insert_article(c, article)
+
+    @staticmethod
+    def _insert_article(c, article: dict) -> None:
+        c.execute(
+            "INSERT INTO articles (id, writer_id, title, abstract, body, preview_mode, keywords, "
+            "price_usd_micros, license, train_price_usd_micros, allowed_agents, storage_path) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                article["id"], article["writer_id"], article["title"], article["abstract"], article["body"],
+                article["preview_mode"], json.dumps(article["keywords"]), article["price_usd_micros"],
+                article["license"], article["train_price_usd_micros"], json.dumps(article["allowed_agents"]),
+                article.get("storage_path"),
+            ),
+        )
 
     # --- Substack ---
 
@@ -388,6 +419,75 @@ class Database:
                 (post_id, article["writer_id"], article["id"]),
             )
         return True
+
+    # --- Discord ---
+
+    def save_discord_link(self, writer_id: str, link: dict) -> None:
+        """The writer's right to sell this server, as checked at sign-in. Connecting again refreshes it."""
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO discord_links (writer_id, guild_id, guild_name, discord_user_id, discord_username, access) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (writer_id, guild_id) DO UPDATE SET "
+                "guild_name = excluded.guild_name, discord_user_id = excluded.discord_user_id, "
+                "discord_username = excluded.discord_username, access = excluded.access, created_at = excluded.created_at",
+                (writer_id, link["guild_id"], link["guild_name"], link["discord_user_id"], link["discord_username"], link["access"]),
+            )
+
+    def discord_links(self, writer_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM discord_links WHERE writer_id = ? ORDER BY created_at DESC, guild_name", (writer_id,)
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def discord_link(self, writer_id: str, guild_id: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT * FROM discord_links WHERE writer_id = ? AND guild_id = ?", (writer_id, guild_id)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def add_discord_listing(self, article: dict, listing: dict) -> bool:
+        """The article and its channel together. False if the channel is already for sale."""
+        with self._conn() as c:
+            if c.execute("SELECT 1 FROM discord_listings WHERE channel_id = ?", (listing["channel_id"],)).fetchone():
+                return False
+            self._insert_article(c, article)
+            c.execute(
+                "INSERT INTO discord_listings (article_id, writer_id, guild_id, channel_id, window_days, delay_hours, "
+                "meta, refreshed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (article["id"], article["writer_id"], listing["guild_id"], listing["channel_id"], listing["window_days"],
+                 listing["delay_hours"], json.dumps(listing["meta"]), listing["meta"]["fetched_at"]),
+            )
+        return True
+
+    def discord_listing(self, article_id: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM discord_listings WHERE article_id = ?", (article_id,)).fetchone()
+        return {**dict(row), "meta": json.loads(row["meta"])} if row else None
+
+    def discord_listings(self, *, guild_id: str | None = None, stale_before: str | None = None) -> list[dict]:
+        """Listed channels, optionally one server's, or those whose metadata is older than a time."""
+        sql, params = "SELECT * FROM discord_listings WHERE 1 = 1", []
+        if guild_id:
+            sql, params = sql + " AND guild_id = ?", [*params, guild_id]
+        if stale_before:
+            sql, params = sql + " AND refreshed_at < ?", [*params, stale_before]
+        with self._conn() as c:
+            rows = c.execute(sql + " ORDER BY created_at, article_id", tuple(params)).fetchall()
+        return [{**dict(r), "meta": json.loads(r["meta"])} for r in rows]
+
+    def save_discord_read(self, article_id: str, *, meta: dict, keywords: list[str], body: str | None) -> None:
+        """A fresh read of the channel: its metadata and search keywords, and the body as the last good copy."""
+        with self._conn() as c:
+            c.execute(
+                "UPDATE discord_listings SET meta = ?, refreshed_at = ? WHERE article_id = ?",
+                (json.dumps(meta), meta["fetched_at"], article_id),
+            )
+            if body is None:
+                c.execute("UPDATE articles SET keywords = ? WHERE id = ?", (json.dumps(keywords), article_id))
+            else:
+                c.execute("UPDATE articles SET keywords = ?, body = ? WHERE id = ?", (json.dumps(keywords), body, article_id))
 
     def set_price(self, price_usd_micros: int, article_id: str | None = None) -> int:
         """Reprice one article, or every article when no id is given. Returns how many changed."""
@@ -575,6 +675,7 @@ class Database:
                     "reads": p["reads"],
                     "earned_usd_micros": p["earned_usd_micros"],
                     "agents": agents.get(p["id"], []),
+                    "discord": json.loads(p["discord"]) if p["discord"] else None,
                 }
                 for p in pieces
             ],

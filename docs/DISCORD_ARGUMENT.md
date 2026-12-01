@@ -44,10 +44,15 @@ The delay is also the answer to the obvious objection: "why would an owner under
 
 ## What we build for Maker Day (Fri 2026-12-04)
 
-- The writer flow publishes "#stock-research, last 3 days" as an edition, with tickers pulled out as keywords.
-- A simple filter: drop bots and very short messages.
-- The demo question: "What's the Tollgate Investor Community saying about NVDA this week?" Claude finds the edition, pays, and answers with quotes and a receipt.
-- Later: per-query slicing, scoring by roles and reactions, the 24-hour delay, automatic editions.
+We sell a live window, not fixed editions.
+
+- One listing per linked channel, e.g. "Tollgate Investor Community · #stock-research". Every paid read fetches the channel from Discord at read time and returns the latest window: by default the 3 days ending 24 hours ago. The owner sets the window length and the delay (0 for no delay).
+- The filter drops bots, system messages and messages under two lines. Each kept message gets a signal score from its author's role, reactions, replies and pins; the top messages come first, then the rest in time order. No LLM scoring.
+- The free listing shows metadata only: community, channel, window, message count, number of authors, tickers mentioned, plus the owner's public summary. Tickers also feed search. It is cached and refreshed every few minutes.
+- If Discord can't be reached, a read serves the last good copy and says so; with no copy, it fails before any money moves. The receipt signs a hash of the body actually delivered.
+- The owner connects with "Sign in with Discord" (which also adds the bot), and must own the server or have Manage Server on it.
+- The demo question: "What's the Tollgate Investor Community saying about NVDA this week?" Claude finds the listing, pays, and answers with quotes and a receipt. The agent does its own slicing.
+- Later: per-query slicing and pricing, LLM summaries.
 
 ## Open risk
 

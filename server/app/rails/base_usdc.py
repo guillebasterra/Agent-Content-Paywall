@@ -215,6 +215,7 @@ class BaseUsdcRail:
                 "explorer": config.BASESCAN_TX + tx_hash,
             },
         )
-        receipt = self.settlements.receipt(sale)
+        delivered = await response_json(response)
+        receipt = self.settlements.receipt(sale, delivered)
         self.settlements.record(sale, receipt)
-        return with_json(response, {**await response_json(response), "receipt": receipt})
+        return with_json(response, {**delivered, "receipt": receipt})

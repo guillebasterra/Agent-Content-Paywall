@@ -5,6 +5,7 @@ MCP:    /mcp  (streamable HTTP, read-only discovery: search_catalog, get_article
 Paid:   GET /articles/{id}  (PAYMENT_RAIL=base: x402 v2, USDC on Base, to the treasury.
                              PAYMENT_RAIL=xrpl: x402 on XRPL testnet, or prepaid Stripe credit)
 Writer: GET/PUT /me/payout, PUT /me/profile, GET /me/dashboard, POST /articles, POST /me/stripe/*
+Discord: GET /me/discord, POST /me/discord/{authorize,connect,preview,listings}, GET /me/discord/servers/{id}/channels
 Agent:  POST /agents, GET /agents/me, POST /agents/me/topups
 Stripe: POST /webhooks/stripe, GET /agents/topup/done
 """
@@ -30,6 +31,10 @@ from . import config
 from .agent_mcp import build_mcp
 from .content import content_hash, format_usd, preview_text, seed_articles, slugify, to_micros, to_xrp, usd_to_drops
 from .db import Database
+from .discord_import import DiscordBot
+from .discord_listings import DiscordChannels, EmptyWindow, ListingUnavailable
+from .discord_oauth import DiscordOAuth
+from .discord_routes import discord_routes
 from .estimate import AI_READS_PER_READER, HOW, MAX_READERS, monthly_earnings, price_check, suggested_price
 from .paywall import agent_name, paywall
 from .rails.base_usdc import BaseUsdcRail
@@ -137,6 +142,9 @@ def listing(article: dict) -> dict:
         "earned_usd_micros": article["earned_usd_micros"],
         "created_at": article["created_at"],
         "url": f"{config.PUBLIC_URL}/articles/{article['id']}",
+        # A live Discord channel: community, channel, window, counts and tickers. Never message text.
+        "source": "discord" if article["discord"] else "article",
+        "discord": article["discord"],
     }
 
 
@@ -148,10 +156,17 @@ def _stripe_status(writer: dict, gateway: StripeGateway | None) -> dict:
     }
 
 
+QUERY_PUNCTUATION = "$#?!.,:;\"'()[]{}"
+
+
 def _score(item: dict, query: str) -> int:
-    """How many distinct query words the article contains. Any one is a match, so natural phrasing still finds it."""
+    """How many distinct query words the article contains. Any one is a match, so natural phrasing still finds it.
+
+    Punctuation around a word is ignored, so "$NVDA" and "NVDA?" find a channel that mentions NVDA.
+    """
     text = " ".join([item["title"], item["abstract"], item["author"], *item["keywords"]]).casefold()
-    return sum(word in text for word in set(query.casefold().split()))
+    words = {w.strip(QUERY_PUNCTUATION) for w in query.casefold().split()} - {""}
+    return sum(word in text for word in words)
 
 
 def _split_list(value: str) -> list[str]:
@@ -211,6 +226,13 @@ The amount is the article's price_usd in USDC atomic units (6 decimals): $0.40 i
 
 A 403 means the writer does not sell this article to your agent: check allowed_agents in the catalog first. A 404 means no such article. Neither costs anything.
 Each read is charged, so keep your copy.
+
+## Live Discord channels
+
+Listings with source "discord" are a community's channel, sold as a moving window (for example the 3 days ending 24 hours ago).
+The free listing has metadata only (community, channel, window, message counts, authors, tickers). There is no free preview.
+A paid read fetches the window from Discord at that moment, so two reads can differ. The response adds a `window` object (start, end, fetched_at, live).
+If Discord can't be reached you get the last good copy, with live false and a notice. A 409 (nothing in the window) or 503 (Discord down, no copy) costs nothing.
 
 ## Licenses
 
@@ -327,6 +349,8 @@ def create_app(
     stripe_gateway: StripeGateway | None = None,
     base_facilitator=None,
     substack: SubstackClient | None = None,
+    discord: DiscordChannels | None = None,
+    discord_oauth: DiscordOAuth | None = None,
 ) -> FastAPI:
     auth = auth or _default_auth()
     on_base = config.PAYMENT_RAIL == "base"
@@ -347,8 +371,13 @@ def create_app(
             db.add_article(row)
 
     signer = ReceiptSigner(_signing_key())
+    discord = discord or DiscordChannels(db, DiscordBot(config.DISCORD_BOT_TOKEN) if config.DISCORD_BOT_TOKEN else None)
+    if discord_oauth is None and config.DISCORD_CLIENT_ID and config.DISCORD_CLIENT_SECRET:
+        discord_oauth = DiscordOAuth(config.DISCORD_CLIENT_ID, config.DISCORD_CLIENT_SECRET, config.DISCORD_REDIRECT_URL,
+                                     bytes.fromhex(_signing_key()))
 
     def catalog_items(q: str | None = None, sort: str = "reads") -> list[dict]:
+        discord.refresh_stale()  # Discord listings' free metadata, in the background when it's old
         items = [listing(a) for a in db.articles(sort)]
         if not q:
             return items
@@ -455,16 +484,28 @@ def create_app(
 
     @app.get("/articles/{article_id}")
     def read_article(article_id: str):
+        """Runs after the payment is verified and before it settles. Any error here means no charge."""
         a = db.article(article_id)
         if not a:
             raise HTTPException(404, "unknown article")
+        body, extra = a["body"], {}
+        if a["discord"]:
+            # A live channel: fetched from Discord now, before the payment settles.
+            try:
+                delivered = discord.read(a)
+            except EmptyWindow as exc:
+                raise HTTPException(409, str(exc)) from None
+            except ListingUnavailable as exc:
+                raise HTTPException(503, str(exc)) from None
+            body, extra = delivered["body"], {"window": delivered["window"]}
         return {
             "id": a["id"],
             "title": a["title"],
             "author": a["author"],
             "license": a["license"],
-            "content_hash": content_hash(a["body"]),
-            "body": a["body"],
+            "content_hash": content_hash(body),
+            "body": body,
+            **extra,
         }
 
     @app.get("/ledger")
@@ -763,6 +804,9 @@ def create_app(
             else:
                 skipped.append({"id": post_id, "reason": "Already imported."})
         return {"created": created, "skipped": skipped}
+
+    # --- Discord: connect a server with Discord sign-in, then sell a channel's live window ---
+    app.include_router(discord_routes(db, discord, discord_oauth, listing, lambda title: _unique_id(db, title)))
 
     @app.post("/articles", status_code=201)
     async def create_article(

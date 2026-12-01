@@ -247,7 +247,7 @@ def test_migration_keeps_rows_and_order(tmp_path, empty_content, postgres_url):
     target = Database(postgres_url.replace("/postgres?", f"/{name}?"))
     assert copy_rows(app.state.db, target) == {
         "writers": 1, "articles": 1, "agents": 0, "purchases": 2, "ledger_entries": 0,
-        "substack_links": 0, "substack_imports": 0,
+        "substack_links": 0, "substack_imports": 0, "discord_links": 0, "discord_listings": 0,
     }
     copy_rows(app.state.db, target)
     assert [p["agent"] for p in target.recent()] == ["Second", "First"]

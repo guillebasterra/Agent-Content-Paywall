@@ -15,13 +15,17 @@ class Settlements:
         self.db = db
         self.signer = signer
 
-    def receipt(self, sale: Sale) -> dict:
+    def receipt(self, sale: Sale, delivered: dict) -> dict:
+        """Signs what the buyer actually received: the hash is of the delivered body, which for a live
+        Discord channel is fetched at read time and differs from the stored copy."""
         article = sale.article
+        window = delivered.get("window")
         return self.signer.sign({
             "rail": sale.rail,
             "article_id": article["id"],
             "title": article["title"],
-            "content_hash": content_hash(article["body"]),
+            "content_hash": content_hash(delivered["body"]),
+            **({"window": {k: window[k] for k in ("start", "end", "fetched_at", "live")}} if window else {}),
             "license": article["license"],
             "amount_usd": format_usd(sale.amount_usd_micros),
             "pay_to": sale.pay_to,

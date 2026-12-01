@@ -67,6 +67,13 @@ USDC_BY_NETWORK = {
 }
 BASESCAN_TX = "https://sepolia.basescan.org/tx/" if BASE_NETWORK == "eip155:84532" else "https://basescan.org/tx/"
 
+# Discord: the bot reads listed channels; OAuth connects a writer's server. Secrets stay on the API.
+DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "").strip()
+DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "").strip()
+DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
+# Must match a redirect registered in Discord's developer portal, character for character.
+DISCORD_REDIRECT_URL = os.getenv("DISCORD_REDIRECT_URL", "").strip() or f"{WEB_URL}/upload/discord/callback"
+
 # t54's facilitator enforces this SourceTag on XRPL payments it settles.
 SOURCE_TAG = 804681468
 EXPLORER_TX = "https://testnet.xrpl.org/transactions/"

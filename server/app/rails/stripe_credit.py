@@ -110,9 +110,9 @@ class StripeCreditRail:
             credit_writer=True,
             receipt_fields={"stripe_ref": ref, "funding": "prepaid-credit"},
         )
-        receipt = self.settlements.receipt(sale)
+        data = await response_json(response)
+        receipt = self.settlements.receipt(sale, data)
         # The debit is what actually decides: two reads racing for the last of the credit can't both win.
         if not self.settlements.record(sale, receipt, debit_agent_id=agent["id"]):
             return declined
-        data = await response_json(response)
         return with_json(response, {**data, "receipt": receipt})
