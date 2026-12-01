@@ -5,7 +5,7 @@ read a writer's work AI_READS_PER_READER times for every person who does, and th
 Money stays in integer micro-dollars, rounded down. Figures checked Nov 30, 2026.
 """
 
-from math import isqrt
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 BPS = 10_000
 MAX_READERS = 100_000_000
@@ -15,11 +15,11 @@ MAX_READERS = 100_000_000
 # expects agent traffic to reach 1,000x human traffic within five years. 10x is the conservative end.
 AI_READS_PER_READER = 10
 
-# A suggested price falls as the audience grows, since a small audience usually means more specialized
-# work: $0.10 a read (the top of what publishers charge AI per page) up to 1,000 readers, then with the
-# square root of the audience down to $0.01 (x402 Bazaar paid content) at 100,000. Earnings still rise
-# with the audience. Rounded to a tenth of a cent.
-TOP_PRICE, FLOOR_PRICE, NICHE_READERS, STEP = 100_000, 10_000, 1_000, 1_000
+# Suggested price. On the x402 Bazaar, 9 in 10 content listings with 5+ buyers in 30 days charge $0.02
+# or less, and the median is $0.005 (6,118 content listings, Nov 28, 2026). So the suggestion starts at
+# $0.02 for small, specialized audiences and halves for every 10x more readers, down to the median at
+# 100,000. Earnings at the suggestion still grow with the audience (10x readers, 5x earnings).
+TOP_PRICE, FLOOR_PRICE, NICHE_READERS, STEP = 20_000, 5_000, 1_000, 1_000
 
 HOW = (
     f"AI reads = your readers × {AI_READS_PER_READER}. Bots already make 57.5% of requests for web pages "
@@ -27,17 +27,21 @@ HOW = (
     "Cloudflare's CEO expects agent traffic to reach 1,000× human traffic within five years. "
     f"{AI_READS_PER_READER}× is the conservative end.",
     "Earnings = AI reads × your price, minus Toll Gate's fee. Assumes every AI read pays through Toll Gate.",
-    "Suggested price: publishers charge AI $0.001–$0.10 a page, and paid content on the x402 Bazaar sells for "
-    "$0.005–$0.02 (Nov 2026). Smaller, specialized audiences sit at the top: $0.10 up to 1,000 readers, "
-    "falling to $0.01 at 100,000.",
+    "Suggested price: on the x402 Bazaar, 9 in 10 content listings that sell (5+ buyers a month) charge $0.02 "
+    "or less, and the median is $0.005 (Nov 2026). The suggestion is $0.02 up to 1,000 readers and halves for "
+    "every 10× more readers, to $0.005 at 100,000.",
 )
+
 
 def suggested_price(monthly_readers: int) -> int:
     if monthly_readers <= NICHE_READERS:
         return TOP_PRICE
-    # TOP_PRICE × sqrt(NICHE_READERS / readers), in integers: isqrt works on micro-units squared.
-    raw = TOP_PRICE * isqrt(NICHE_READERS * 10**12 // monthly_readers) // 10**6
-    rounded = (raw + STEP // 2) // STEP * STEP
+    # TOP_PRICE × 2^(−log10(readers / NICHE_READERS)), in Decimal so no float touches a price.
+    with localcontext() as ctx:
+        ctx.prec = 28
+        tenfolds = (Decimal(monthly_readers) / NICHE_READERS).log10()
+        raw = Decimal(TOP_PRICE) * (-(tenfolds * Decimal(2).ln())).exp()
+    rounded = int((raw / STEP).to_integral_value(ROUND_HALF_UP)) * STEP
     return max(FLOOR_PRICE, min(TOP_PRICE, rounded))
 
 
