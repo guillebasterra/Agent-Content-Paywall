@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { type PriceCheck, PriceCheckLine, priceInputClass } from "@/components/price-check";
 import PricingHelp from "@/components/pricing-help";
 import Tile from "@/components/tile";
 import { PAYMENT_RAIL, XRP_USD_RATE, count, errorMessage } from "@/lib/api";
@@ -66,6 +67,7 @@ export default function UploadForm({ author }: { author: string }) {
   const [keywords, setKeywords] = useState<string[]>([]);
   const [keyword, setKeyword] = useState("");
   const [price, setPrice] = useState("0.02");
+  const [priceCheck, setPriceCheck] = useState<PriceCheck | null>(null);
   const [license, setLicense] = useState<"ai-input" | "ai-train">("ai-input");
   const [allAgents, setAllAgents] = useState(true);
   const [agents, setAgents] = useState<string[]>(AGENTS);
@@ -256,10 +258,12 @@ export default function UploadForm({ author }: { author: string }) {
           <div className="field-row">
             <div className="field">
               <label htmlFor="price" className="label">Price per read</label>
-              <div className="input input-affix">
+              <div className={`input input-affix${priceInputClass(priceCheck)}`}>
                 <span className="muted">$</span>
-                <input id="price" type="text" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
+                <input id="price" type="text" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)}
+                  aria-describedby="price-check" />
               </div>
+              <div id="price-check"><PriceCheckLine check={priceCheck} /></div>
               {PAYMENT_RAIL === "base" ? (
                 <span className="muted small">Agents pay in USDC. Toll Gate credits you per read</span>
               ) : (
@@ -280,7 +284,7 @@ export default function UploadForm({ author }: { author: string }) {
             </div>
           </div>
 
-          <PricingHelp price={price} onUsePrice={setPrice} />
+          <PricingHelp price={price} onUsePrice={setPrice} onCheck={setPriceCheck} />
 
           <fieldset className="field">
             <legend className="label legend">Agents that can buy</legend>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { API_URL, count } from "@/lib/api";
+import type { PriceCheck } from "./price-check";
 
 type Estimate = {
   price_usd: string;
@@ -10,6 +11,7 @@ type Estimate = {
   earned_usd_micros: number;
   suggested: { price_usd: string; earned_usd_micros: number };
   how: string[];
+  price_check: PriceCheck;
 };
 
 const PRICE = /^\d+(\.\d{1,6})?$/;
@@ -29,10 +31,13 @@ export default function PricingHelp({
   price,
   onUsePrice,
   initialReaders = 10_000,
+  onCheck,
 }: {
   price: string;
   onUsePrice: (price: string) => void;
   initialReaders?: number;
+  /** Gets the verdict on the current price, for the line under the price field. */
+  onCheck?: (check: PriceCheck | null) => void;
 }) {
   const [readers, setReaders] = useState(count(initialReaders));
   const [estimate, setEstimate] = useState<Estimate | null>(null);
@@ -62,18 +67,27 @@ export default function PricingHelp({
     };
   }, [price, monthly, readersOk, priceOk]);
 
-  const current = readersOk && priceOk && estimate ? estimate : null;
+  // Only an estimate for the price now in the field counts, never one still catching up.
+  const fresh = priceOk && estimate && Number(estimate.price_usd) === Number(price) ? estimate : null;
+  const current = readersOk ? fresh : null;
+  const check = fresh?.price_check ?? null;
+
+  useEffect(() => {
+    onCheck?.(check);
+    // Only when the verdict changes, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [check?.level, check?.message]);
   const onSuggested = current && Number(current.suggested.price_usd) === Number(price);
 
   return (
     <section className="pricing-help" aria-label="Estimated earnings at this price">
       <div className="pricing-help-head">
         <span className="pricing-help-title">Estimated earnings</span>
-        <span className="pricing-help-amount">
+        <span className={check?.level === "high" ? "pricing-help-amount pricing-help-amount-doubtful" : "pricing-help-amount"}>
           {current ? (
             <>
               ≈ {perMonth(current.earned_usd_micros)}
-              <span className="pricing-help-unit"> / month</span>
+              <span className="pricing-help-unit"> / month{check?.level === "high" && ", if agents pay this much"}</span>
             </>
           ) : (
             "—"

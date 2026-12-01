@@ -21,6 +21,23 @@ AI_READS_PER_READER = 10
 # 100,000. Earnings at the suggestion still grow with the audience (10x readers, 5x earnings).
 TOP_PRICE, FLOOR_PRICE, NICHE_READERS, STEP = 20_000, 5_000, 1_000, 1_000
 
+# What agents pay for paid content that sells on the x402 Bazaar (5+ buyers in 30 days, Nov 28, 2026):
+# 25th percentile $0.002, median $0.005, 90th percentile $0.02.
+SELLS_LOW, SELLS_MEDIAN, SELLS_HIGH = 2_000, 5_000, 20_000
+
+
+def price_check(price_usd_micros: int) -> dict:
+    """A short verdict on the price, for the line under the price field. The writer can still set any price."""
+    if price_usd_micros > SELLS_HIGH:
+        return {"level": "high", "message": "Higher than agents usually pay. 9 in 10 paid pieces that sell to agents "
+                "charge $0.02 or less, so many agents will skip this one."}
+    if price_usd_micros < SELLS_LOW:
+        return {"level": "low", "message": "Lower than it needs to be. Agents pay up to $0.02 for paid pieces that sell, "
+                "and the typical price is $0.005."}
+    return {"level": "ok", "message": "Good price. Agents pay $0.002–$0.02 for paid pieces that sell, "
+            "and the typical price is $0.005."}
+
+
 HOW = (
     f"AI reads = your readers × {AI_READS_PER_READER}. Bots already make 57.5% of requests for web pages "
     "(Cloudflare, 2026), AI fetches made while answering users grew 15× in 2025 (Cloudflare Radar), and "

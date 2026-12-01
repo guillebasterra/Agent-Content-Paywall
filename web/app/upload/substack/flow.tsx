@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { type PriceCheck, PriceCheckLine, priceInputClass } from "@/components/price-check";
 import PricingHelp from "@/components/pricing-help";
 import { count, errorMessage } from "@/lib/api";
 import { writerFetch } from "@/lib/api-client";
@@ -47,6 +48,7 @@ export default function SubstackImport() {
   const [posts, setPosts] = useState<Post[] | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [price, setPrice] = useState("0.02");
+  const [priceCheck, setPriceCheck] = useState<PriceCheck | null>(null);
   const [preview, setPreview] = useState<(typeof PREVIEWS)[number]["id"]>("w50");
   const [result, setResult] = useState<Imported | null>(null);
   const [busy, setBusy] = useState(false);
@@ -288,10 +290,12 @@ export default function SubstackImport() {
                     <div className="field-row">
                       <div className="field">
                         <label htmlFor="price" className="label">Price per read, for each post</label>
-                        <div className="input input-affix">
+                        <div className={`input input-affix${priceInputClass(priceCheck)}`}>
                           <span className="muted">$</span>
-                          <input id="price" type="text" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
+                          <input id="price" type="text" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)}
+                            aria-describedby="price-check" />
                         </div>
+                        <div id="price-check"><PriceCheckLine check={priceCheck} /></div>
                       </div>
                       <fieldset className="field">
                         <legend className="label legend">Free preview for agents</legend>
@@ -307,7 +311,7 @@ export default function SubstackImport() {
                       </fieldset>
                     </div>
 
-                    <PricingHelp price={price} onUsePrice={setPrice} initialReaders={status?.readers || 10_000} />
+                    <PricingHelp price={price} onUsePrice={setPrice} initialReaders={status?.readers || 10_000} onCheck={setPriceCheck} />
 
                     <p className="muted small substack-tip">
                       Tip: in your Substack settings, turn on the option that asks AI tools not to train on your work.

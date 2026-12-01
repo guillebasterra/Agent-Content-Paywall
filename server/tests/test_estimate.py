@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config
-from app.estimate import monthly_earnings, suggested_price
+from app.estimate import monthly_earnings, price_check, suggested_price
 from app.main import create_app
 from tests.test_base import FakeFacilitator
 
@@ -44,6 +44,13 @@ def test_rejects_bad_input(price, readers):
         monthly_earnings(price, readers, 0)
 
 
+@pytest.mark.parametrize("price, level", [(1, "low"), (1_999, "low"), (2_000, "ok"), (5_000, "ok"), (20_000, "ok"),
+                                          (20_001, "high"), (400_000, "high")])
+def test_price_check_follows_what_selling_content_charges(price, level):
+    check = price_check(price)
+    assert check["level"] == level and check["message"]
+
+
 @pytest.fixture
 def client(tmp_path, database, monkeypatch):
     monkeypatch.setattr(config, "PAYMENT_RAIL", "base")
@@ -59,6 +66,7 @@ def test_endpoint_prices_this_price_and_suggests_one(client):
     assert data["earned_usd_micros"] == 8_000_000_000  # 20,000 AI reads × $0.40 = $8,000
     assert data["suggested"] == {"price_usd": "0.016", "earned_usd_micros": 320_000_000}  # 20,000 AI reads × $0.016 = $320
     assert len(data["how"]) == 3 and "Cloudflare" in data["how"][0]
+    assert data["price_check"]["level"] == "high"
 
 
 def test_endpoint_defaults_to_ten_thousand_readers(client):
