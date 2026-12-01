@@ -53,6 +53,9 @@ function UploadDrop() {
         <span className="button">Choose a file</span>
         <span className="muted small">.md · .txt</span>
       </label>
+      <Link href="/upload/substack" className="upload-drop-alt">
+        Writing on Substack? <span className="underline">Import your free posts</span> →
+      </Link>
     </section>
   );
 }
