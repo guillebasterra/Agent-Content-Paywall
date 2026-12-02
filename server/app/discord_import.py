@@ -216,9 +216,24 @@ def line_count(text: str) -> int:
     return sum(max(1, math.ceil(len(line.strip()) / LINE_CHARS)) for line in text.splitlines() if line.strip())
 
 
-def is_kept(message: dict) -> bool:
+def from_trusted_webhook(message: dict, trusted: frozenset[str]) -> bool:
+    """A webhook the owner has vouched for (DISCORD_TRUSTED_WEBHOOK_IDS) counts as people posting."""
+    return bool(message.get("webhook_id")) and message["webhook_id"] in trusted
+
+
+def author_key(message: dict) -> str:
+    """Who wrote it. Every post through one webhook shares an author id, so the name it posted under tells them apart."""
     author = message.get("author") or {}
-    if author.get("bot") or author.get("system") or message.get("webhook_id"):
+    if message.get("webhook_id"):
+        return f"{message['webhook_id']}:{author_name(message)}"
+    return author["id"]
+
+
+def is_kept(message: dict, trusted: frozenset[str] = frozenset()) -> bool:
+    author = message.get("author") or {}
+    if author.get("system"):
+        return False
+    if (author.get("bot") or message.get("webhook_id")) and not from_trusted_webhook(message, trusted):
         return False
     if message.get("type") not in HUMAN_TYPES:
         return False
@@ -323,15 +338,18 @@ def build_digest(
     fetched_at: datetime,
     truncated: bool = False,
     channel_names: dict[str, str] | None = None,
+    trusted_webhooks: frozenset[str] = frozenset(),
 ) -> Digest:
     guild_id, channel_id = guild["id"], channel["id"]
     names = channel_names or {}
     community, channel_name = clean_name(guild.get("name")), clean_name(channel.get("name"))
-    human = [m for m in messages if not (m.get("author") or {}).get("bot") and m.get("type") in HUMAN_TYPES]
+    human = [m for m in messages if m.get("type") in HUMAN_TYPES
+             and (not (m.get("author") or {}).get("bot") or from_trusted_webhook(m, trusted_webhooks))]
     replies = Counter((m.get("message_reference") or {}).get("message_id") for m in human if m.get("type") == 19)
-    kept = sorted((m for m in messages if is_kept(m)), key=lambda m: int(m["id"]))
-    standings = {m["author"]["id"]: standing_of(m["author"]["id"]) for m in kept}
-    scores = {m["id"]: score(m, replies[m["id"]], standings[m["author"]["id"]]) for m in kept}
+    kept = sorted((m for m in messages if is_kept(m, trusted_webhooks)), key=lambda m: int(m["id"]))
+    # Webhook posters aren't server members, so they have no roles to look up.
+    standings = {author_key(m): NOBODY if m.get("webhook_id") else standing_of(m["author"]["id"]) for m in kept}
+    scores = {m["id"]: score(m, replies[m["id"]], standings[author_key(m)]) for m in kept}
     texts = {m["id"]: plain_content(m, guild, names) for m in kept}
 
     mentions: Counter[str] = Counter()
@@ -347,7 +365,7 @@ def build_digest(
     rest = [m for m in kept if m["id"] not in top_ids]
 
     def render(m: dict) -> list[str]:
-        who = standings[m["author"]["id"]]
+        who = standings[author_key(m)]
         signals = []
         if n := reaction_count(m):
             signals.append(f"{n} {'reaction' if n == 1 else 'reactions'}")
@@ -374,7 +392,7 @@ def build_digest(
         lines.append("")
         return lines
 
-    authors = len({m["author"]["id"] for m in kept})
+    authors = len({author_key(m) for m in kept})
     dropped = len(messages) - len(kept)
     head = [
         f"# {community} · #{channel_name}",

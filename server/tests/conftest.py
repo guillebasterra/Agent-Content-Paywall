@@ -11,7 +11,7 @@ os.environ["PAYMENT_RAIL"] = "xrpl"  # The older suites test the XRPL and Stripe
 os.environ["TREASURY_BASE_ADDRESS"] = "0x1111111111111111111111111111111111111111"
 os.environ["PLATFORM_FEE_BPS"] = "0"
 # Tests never reach Discord: the ones that need it pass a fake. Blank, so .env's real values don't load.
-for name in ("DISCORD_BOT_TOKEN", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"):
+for name in ("DISCORD_BOT_TOKEN", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "DISCORD_TRUSTED_WEBHOOK_IDS"):
     os.environ[name] = ""
 
 import uuid

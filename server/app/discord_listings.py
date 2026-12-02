@@ -84,9 +84,11 @@ def window_info(meta: dict, *, live: bool, notice: str | None = None) -> dict:
 
 class DiscordChannels:
     def __init__(self, db: Database, bot: DiscordBot | None, *, clock: Callable[[], datetime] = utcnow,
-                 spawn: Callable[[Callable[[], None]], None] = in_background):
+                 spawn: Callable[[Callable[[], None]], None] = in_background,
+                 trusted_webhooks: frozenset[str] = frozenset()):
         self.db = db
         self.bot = bot
+        self.trusted_webhooks = trusted_webhooks
         self.clock = clock
         self.spawn = spawn
         self._members: dict[tuple[str, str], tuple[float, list[str]]] = {}
@@ -148,6 +150,7 @@ class DiscordChannels:
         return build_digest(
             guild, channel, messages, self._standing_of(guild), start=start, end=end, window_days=window_days,
             delay_hours=delay_hours, fetched_at=now, truncated=truncated, channel_names=names,
+            trusted_webhooks=self.trusted_webhooks,
         )
 
     def publish(self, article: dict, *, guild_id: str, channel_id: str, window_days: int, delay_hours: int) -> Digest:

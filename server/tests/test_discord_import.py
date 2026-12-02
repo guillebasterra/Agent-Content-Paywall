@@ -297,3 +297,25 @@ def test_is_kept_needs_two_lines():
     assert not is_kept(message(1, "one line"))
     assert is_kept(message(1, "line one\nline two"))
     assert not is_kept(message(1, "line one\n\n   \n"))
+
+
+def test_only_a_trusted_webhook_counts_and_each_name_it_posts_under_is_an_author(discord):
+    hook = {"webhook_id": "100000000000000040"}
+    discord.post(30, "Maya on $NVDA.\nAdding slowly.", author="100000000000000040", **hook)["author"].update(bot=True, username="Maya")
+    discord.post(29, "Dev on $AMD.\nWaiting.", author="100000000000000040", **hook)["author"].update(bot=True, username="Dev")
+    discord.post(28, "Stranger webhook.\nIgnore me.", author="100000000000000041", webhook_id="100000000000000041")["author"]["bot"] = True
+    bot = discord.bot()
+    start, end = window(NOW, 3, 24)
+    messages, _ = bot.messages(CHANNEL, start, end)
+    guild = bot.guild(GUILD)
+
+    def no_lookups(user_id):
+        raise AssertionError("webhook posters have no roles to look up")
+
+    d = build_digest(guild, bot.channel(GUILD, CHANNEL), messages, no_lookups, start=start, end=end, window_days=3,
+                     delay_hours=24, fetched_at=NOW, trusted_webhooks=frozenset({"100000000000000040"}))
+    assert (d.messages, d.authors) == (2, 2) and "Stranger webhook" not in d.body
+    assert "### Maya · " in d.body and "### Dev · " in d.body
+    untrusted = build_digest(guild, bot.channel(GUILD, CHANNEL), messages, no_lookups, start=start, end=end,
+                             window_days=3, delay_hours=24, fetched_at=NOW)
+    assert untrusted.messages == 0

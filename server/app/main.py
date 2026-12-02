@@ -371,7 +371,10 @@ def create_app(
             db.add_article(row)
 
     signer = ReceiptSigner(_signing_key())
-    discord = discord or DiscordChannels(db, DiscordBot(config.DISCORD_BOT_TOKEN) if config.DISCORD_BOT_TOKEN else None)
+    discord = discord or DiscordChannels(
+        db, DiscordBot(config.DISCORD_BOT_TOKEN) if config.DISCORD_BOT_TOKEN else None,
+        trusted_webhooks=config.DISCORD_TRUSTED_WEBHOOK_IDS,
+    )
     if discord_oauth is None and config.DISCORD_CLIENT_ID and config.DISCORD_CLIENT_SECRET:
         discord_oauth = DiscordOAuth(config.DISCORD_CLIENT_ID, config.DISCORD_CLIENT_SECRET, config.DISCORD_REDIRECT_URL,
                                      bytes.fromhex(_signing_key()))

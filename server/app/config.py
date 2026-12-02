@@ -73,6 +73,11 @@ DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "").strip()
 DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
 # Must match a redirect registered in Discord's developer portal, character for character.
 DISCORD_REDIRECT_URL = os.getenv("DISCORD_REDIRECT_URL", "").strip() or f"{WEB_URL}/upload/discord/callback"
+# Webhooks whose posts count as people (every other bot and webhook is dropped). For simulated demo
+# chatter posted by scripts/discord_seed.py. Comma-separated webhook ids.
+DISCORD_TRUSTED_WEBHOOK_IDS = frozenset(
+    part.strip() for part in os.getenv("DISCORD_TRUSTED_WEBHOOK_IDS", "").split(",") if part.strip()
+)
 
 # t54's facilitator enforces this SourceTag on XRPL payments it settles.
 SOURCE_TAG = 804681468
