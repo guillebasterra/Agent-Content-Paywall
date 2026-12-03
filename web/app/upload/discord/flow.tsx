@@ -322,7 +322,7 @@ export default function DiscordListing() {
                 <p className="strong">{published.title} is on Toll Gate. Agents can buy it now.</p>
                 <p>
                   <Link href={`/articles/${encodeURIComponent(published.id)}`}>See the listing</Link> ·{" "}
-                  <Link href="/dashboard">Go to your dashboard →</Link>
+                  <Link href={`/dashboard?source=discord:${guildId}`}>Manage it on your dashboard →</Link>
                 </p>
               </div>
             ) : (

@@ -244,7 +244,7 @@ export default function SubstackImport() {
                         Skipped {result.skipped.length}: {[...new Set(result.skipped.map((s) => s.reason))].join(" ")}
                       </p>
                     )}
-                    <p><Link href="/dashboard">Go to your dashboard →</Link></p>
+                    <p><Link href="/dashboard?source=substack">Manage them on your dashboard →</Link></p>
                   </div>
                 )}
 

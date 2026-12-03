@@ -34,6 +34,23 @@ export type Article = {
   discord: DiscordMeta | null;
 };
 
+/** The signed receipt an agent got with a paid read. */
+export type Receipt = {
+  payload: {
+    article_id: string;
+    title: string;
+    content_hash: string;
+    amount_usd: string;
+    agent: string;
+    purpose?: string;
+    tx_hash?: string;
+    explorer?: string;
+    window?: { start: string; end: string; fetched_at: string; live: boolean };
+    [key: string]: unknown;
+  };
+  signature: string;
+};
+
 export type Read = {
   tx_hash: string;
   rail: string;
@@ -43,6 +60,45 @@ export type Read = {
   agent: string;
   created_at: string;
   title: string;
+  article_id?: string;
+  purpose?: string | null;
+  receipt?: Receipt;
+};
+
+/** One thing an agent can buy: a channel, a post or a file. */
+export type Listing = {
+  id: string;
+  title: string;
+  abstract: string;
+  kind: "channel" | "post" | "file";
+  price_usd_micros: number;
+  reads: number;
+  earned_usd_micros: number;
+  agents: string[];
+  allowed_agents: string[];
+  paused: boolean;
+  created_at: string;
+  last_read_at: string | null;
+  discord: DiscordMeta | null;
+  window_days?: number;
+  delay_hours?: number;
+  channel_id?: string;
+};
+
+/** Something the owner runs and has connected: a Discord server, a Substack, their files. */
+export type Source = {
+  key: string;
+  platform: "discord" | "substack" | "files";
+  name: string;
+  detail: string;
+  connected_as: string | null;
+  manage_url: string;
+  add_label: string;
+  listings: Listing[];
+  reads: number;
+  earned_usd_micros: number;
+  live: number;
+  last_read_at: string | null;
 };
 
 /** How agents pay on this server: x402 on Base (the demo) or XRPL testnet (the fallback). */
@@ -51,6 +107,8 @@ export type Payment = { rail: "base" | "xrpl"; network: string; asset: string; p
 export type StripeStatus = { available: boolean; connected: boolean; payouts_enabled: boolean };
 
 export type Dashboard = {
+  sources: Source[];
+  interest: string[];
   payment: Payment;
   payout: { method: string | null; xrpl_address: string | null; stripe: StripeStatus };
   xrp_usd_rate: string;

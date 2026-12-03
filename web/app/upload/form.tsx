@@ -130,7 +130,7 @@ export default function UploadForm({ author }: { author: string }) {
     try {
       const response = await writerFetch("/articles", { method: "POST", body: form });
       if (response.ok) {
-        router.push("/dashboard");
+        router.push("/dashboard?source=files");
         return;
       }
       setError(await errorMessage(response));

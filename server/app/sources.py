@@ -81,7 +81,7 @@ def writer_sources(db: Database, writer_id: str, pieces: list[dict]) -> list[dic
                 taken.add(article_id)
         found.append(substack)
 
-    files = source("files", "files", "Your files", "Uploaded .md and .txt", manage_url="/upload", add_label="Upload a file")
+    files = source("files", "files", "Your files", ".md and .txt", manage_url="/upload", add_label="Upload a file")
     files["listings"] = [{**p, "kind": "file"} for i, p in by_id.items() if i not in taken]
     found.append(files)
 

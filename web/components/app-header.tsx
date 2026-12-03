@@ -13,7 +13,7 @@ export default async function AppHeader({ current }: { current: "dashboard" | "c
       <nav aria-label="Main" className="nav">
         <Link href="/dashboard" aria-current={current === "dashboard" ? "page" : undefined}>Dashboard</Link>
         <Link href="/catalog" aria-current={current === "catalog" ? "page" : undefined}>Catalog</Link>
-        {current !== "dashboard" && <Link href="/upload" className="button button-small">Upload</Link>}
+        {current !== "dashboard" && <Link href="/dashboard?connect=1" className="button button-small">+ Connect a source</Link>}
         {name && <span className="avatar" role="img" aria-label={`Signed in as ${name}`}>{name[0]}</span>}
         {AUTH_MODE === "supabase" && name && <SignOut />}
       </nav>
