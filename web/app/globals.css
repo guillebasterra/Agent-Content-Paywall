@@ -61,6 +61,12 @@ fieldset { border: 0; min-width: 0; }
 .button-large { width: 100%; min-height: 52px; font-size: 17px; }
 .button-outline { border-color: var(--border); background: #ffffff; color: var(--ink); font-size: 15px; font-weight: 400; }
 .button-outline:hover { background: var(--wash-2); color: var(--ink); }
+/* Brand buttons: Discord blurple, Substack orange. White mark and label, as each brand asks. */
+.button-brand { gap: 10px; }
+.button-discord { border-color: #5865f2; background: #5865f2; }
+.button-discord:hover { border-color: #4752c4; background: #4752c4; }
+.button-substack { border-color: #ff6719; background: #ff6719; }
+.button-substack:hover { border-color: #e65a12; background: #e65a12; }
 .button:disabled { border-color: var(--border); background: var(--wash); color: var(--muted); cursor: not-allowed; }
 .input {
   width: 100%; min-height: 48px; padding: 0 16px; border: 1px solid var(--border); border-radius: 12px;
@@ -105,8 +111,7 @@ a.latest:hover { text-decoration: underline; }
 @keyframes arrive { 50% { transform: scale(2); } }
 @media (prefers-reduced-motion: reduce) { .latest-dot { animation: none; } }
 .upload-drop { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.upload-drop-alt { align-self: center; padding: 6px 0; font-size: 14px; color: var(--muted); text-decoration: none; }
-.upload-drop-alt:hover { color: var(--accent-text); }
+.upload-sources { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .balance-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .latest a { color: var(--accent-text); }
 .dashboard-note span a { padding: 0; color: inherit; }

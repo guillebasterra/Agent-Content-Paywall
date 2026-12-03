@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { type Dashboard, type Read, count, railName, reads, shortAddress, timeAgo, txUrl, usd, windowRule } from "@/lib/api";
 import { writerFetch } from "@/lib/api-client";
+import { DiscordIcon, SubstackIcon } from "@/components/brand-icons";
 import { setPendingUpload } from "@/lib/pending-upload";
 
 const POLL_MS = 3000;
@@ -53,12 +54,14 @@ function UploadDrop() {
         <span className="button">Choose a file</span>
         <span className="muted small">.md · .txt</span>
       </label>
-      <Link href="/upload/substack" className="upload-drop-alt">
-        Writing on Substack? <span className="underline">Import your free posts</span> →
-      </Link>
-      <Link href="/upload/discord" className="upload-drop-alt">
-        Run a Discord community? <span className="underline">Connect Discord</span> to sell a channel →
-      </Link>
+      <div className="upload-sources">
+        <Link href="/upload/substack" className="button button-brand button-substack">
+          <SubstackIcon /> Import from Substack
+        </Link>
+        <Link href="/upload/discord" className="button button-brand button-discord">
+          <DiscordIcon /> Sell a Discord channel
+        </Link>
+      </div>
     </section>
   );
 }

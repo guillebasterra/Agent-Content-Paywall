@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { DiscordIcon } from "@/components/brand-icons";
 import { type PriceCheck, PriceCheckLine, priceInputClass } from "@/components/price-check";
 import { API_URL, type DiscordMeta, count, errorMessage, windowRange, windowRule } from "@/lib/api";
 import { writerFetch } from "@/lib/api-client";
@@ -202,8 +203,8 @@ export default function DiscordListing() {
                   and read their history. You need to own the server or have Manage Server on it.
                 </p>
                 <div>
-                  <button type="button" className="button" disabled={busy} onClick={connectDiscord}>
-                    {busy ? "Opening Discord…" : "Connect Discord"}
+                  <button type="button" className="button button-brand button-discord" disabled={busy} onClick={connectDiscord}>
+                    <DiscordIcon /> {busy ? "Opening Discord…" : "Connect Discord"}
                   </button>
                 </div>
               </div>

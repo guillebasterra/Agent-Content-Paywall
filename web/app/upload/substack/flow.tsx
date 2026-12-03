@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { SubstackIcon } from "@/components/brand-icons";
 import { type PriceCheck, PriceCheckLine, priceInputClass } from "@/components/price-check";
 import PricingHelp from "@/components/pricing-help";
 import { count, errorMessage } from "@/lib/api";
@@ -184,7 +185,9 @@ export default function SubstackImport() {
                   <div className="substack-handle-row">
                     <input id="handle" className="input" placeholder="@yourname" value={handle} autoComplete="off"
                       onChange={(e) => setHandle(e.target.value)} />
-                    <button type="submit" className="button" disabled={busy || !handle.trim()}>Continue</button>
+                    <button type="submit" className="button button-brand button-substack" disabled={busy || !handle.trim()}>
+                      <SubstackIcon /> Continue
+                    </button>
                   </div>
                 </form>
               )
