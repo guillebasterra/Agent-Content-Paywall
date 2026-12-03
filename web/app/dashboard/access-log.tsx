@@ -11,15 +11,6 @@ export function platformOf(sources: Source[]): Map<string, Source> {
   return map;
 }
 
-/** "Today", "Yesterday", or "Mon, Dec 1", in the reader's time zone. */
-function dayLabel(iso: string, now: number): string {
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diff = Math.round((day(new Date(now || Date.now())) - day(new Date(iso))) / 86_400_000);
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Yesterday";
-  return new Date(iso).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
-}
-
 function short(hash: string, keep = 10): string {
   return hash.length > keep * 2 ? `${hash.slice(0, keep)}…${hash.slice(-6)}` : hash;
 }
@@ -77,7 +68,6 @@ export default function AccessLog({
   const [open, setOpen] = useState<string | null>(null);
   const owners = platformOf(sources);
   if (reads.length === 0) return <p className="muted access-empty">{empty}</p>;
-  let lastDay = "";
   return (
     <ul className="access-log">
       {reads.map((read) => {
@@ -85,34 +75,23 @@ export default function AccessLog({
         const platform = source?.platform ?? "files";
         const window = read.receipt?.payload.window;
         const expanded = open === read.tx_hash;
-        const day = dayLabel(read.created_at, now);
-        const newDay = day !== lastDay;
-        lastDay = day;
-        const where = window
-          ? ` · window ${windowRange({ window_start: window.start, window_end: window.end })} · ${window.live ? "fetched live" : "saved copy"}`
-          : "";
         return (
           <Fragment key={read.tx_hash}>
-            {newDay && <li className="log-day" aria-hidden="true">{day}</li>}
             <li className={fresh.has(read.tx_hash) ? "log-item log-item-fresh" : "log-item"}>
               <button type="button" className="access-row" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : read.tx_hash)}>
                 <span className="platform-mark platform-mark-small" style={{ background: BRAND[platform] }}>
                   <PlatformIcon platform={platform} size={14} />
                 </span>
-                {/* Read as a sentence: who, what they asked, what they read, in which window. */}
                 <span className="access-main">
                   <span className="access-line">
                     <span className="chip chip-agent">{read.agent}</span>
-                    {read.purpose ? (
-                      <span className="access-question">asked “{read.purpose}”</span>
-                    ) : (
-                      <span className="access-what">read <strong>{read.title}</strong></span>
-                    )}
+                    <span className="access-what">read <strong>{read.title}</strong></span>
                   </span>
-                  {(read.purpose || where) && (
-                    <span className="access-sub muted small">
-                      {read.purpose ? <>read <strong>{read.title}</strong></> : null}
-                      {read.purpose ? where : where.replace(/^ · /, "")}
+                  {read.purpose && <span className="access-purpose">“{read.purpose}”</span>}
+                  {window && (
+                    <span className="muted small">
+                      Window {windowRange({ window_start: window.start, window_end: window.end })}
+                      {window.live ? " · fetched live" : " · saved copy"}
                     </span>
                   )}
                 </span>

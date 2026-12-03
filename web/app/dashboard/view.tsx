@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, LayoutGroup, MotionConfig } from "motion/react";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type Dashboard, count, shortAddress } from "@/lib/api";
+import { type Dashboard, count, reads, shortAddress, timeAgo, txUrl, usd } from "@/lib/api";
 import { writerFetch } from "@/lib/api-client";
 import AccessLog from "./access-log";
-import Hero from "./hero";
 import { ConnectCard, ConnectPicker, SourceCard, SourceDetail } from "./sources";
 
 const POLL_MS = 3000;
@@ -31,7 +30,6 @@ export default function DashboardView() {
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const seen = useRef<Set<string> | null>(null);
   const pollNow = useRef<() => void>(() => {});
-  const sourcesRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -89,8 +87,6 @@ export default function DashboardView() {
   const openSource = useCallback((key: string | null) => {
     setOpenKey(key);
     setQuery("source", key);
-    // Sources sit at the bottom: bring the opened one into view once the cards have started moving.
-    if (key) setTimeout(() => sourcesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   }, []);
   const openPicker = useCallback((on: boolean) => {
     setConnecting(on);
@@ -114,6 +110,7 @@ export default function DashboardView() {
   }
 
   const onBase = data.payment.rail === "base";
+  const latestUrl = data.latest ? txUrl(data.latest) : null;
   const opened = data.sources.find((s) => s.key === openKey) ?? null;
   const live = data.sources.reduce((n, s) => n + s.live, 0);
   const connected = data.sources.filter((s) => s.platform !== "files" || s.listings.length > 0).length;
@@ -122,36 +119,51 @@ export default function DashboardView() {
     <main className="page page-dashboard">
       {failed && <p className="error" role="alert">Connection lost. Showing the last data received.</p>}
 
-      <MotionConfig reducedMotion="user">
-        <Hero data={data} now={now} fresh={fresh} />
-
-        <section aria-labelledby="log-h" className="access-section">
-          <div className="section-head">
-            <div className="section-intro">
-              <h2 id="log-h" className="section-title">Every access</h2>
-              <p className="muted small">
-                Who read what, the question behind it, and the signed receipt. Each access is paid for once: one read, in one
-                context, never a copy to keep.
-              </p>
-            </div>
-            <span className="live-label small"><span className="live-dot" aria-hidden="true" />Live</span>
-          </div>
-          <AccessLog reads={data.recent} sources={data.sources} now={now} fresh={fresh} />
+      <div className="stats stats-row">
+        <section aria-label="Balance earned" className="stat">
+          <span className="muted">Balance earned</span>
+          <span className="stat-value">{usd(onBase ? data.balance_usd_micros : data.totals.earned_usd_micros)}</span>
+          {data.latest ? (
+            <span key={data.latest.tx_hash} className="latest">
+              <span className="latest-dot" aria-hidden="true" />
+              <span>
+                +{usd(data.latest.amount_usd_micros - data.latest.fee_usd_micros)} from {data.latest.agent}{" "}
+                {now ? timeAgo(data.latest.created_at, now) : ""}
+              </span>
+              {latestUrl && (
+                <a href={latestUrl} target="_blank" rel="noreferrer">{data.latest.rail === "base" ? "BaseScan" : "XRPL"} ↗</a>
+              )}
+            </span>
+          ) : (
+            <span className="muted small">{onBase ? "USDC, held for you by Toll Gate" : ""}</span>
+          )}
         </section>
+        <section aria-label="Agent reads" className="stat">
+          <span className="muted">Agent reads</span>
+          <span className="stat-value">{count(data.totals.reads)}</span>
+          {data.by_agent.length > 0 ? (
+            <span className="chips" aria-label="Reads by agent">
+              {data.by_agent.map((agent) => <span key={agent.name} className="chip">{agent.name} · {reads(agent.reads)}</span>)}
+            </span>
+          ) : (
+            <span className="muted small">Each read is one paid access, with a signed receipt.</span>
+          )}
+        </section>
+        <section aria-label="Sources" className="stat">
+          <span className="muted">Live listings</span>
+          <span className="stat-value">{count(live)}</span>
+          <span className="muted small">from {count(connected)} {connected === 1 ? "source" : "sources"}</span>
+        </section>
+      </div>
 
+      <MotionConfig reducedMotion="user">
         <LayoutGroup>
-          <section aria-labelledby="sources-h" className="sources" ref={sourcesRef}>
+          <section aria-labelledby="sources-h" className="sources">
             <div className="section-head">
               {opened ? (
                 <button type="button" className="link-button back-link" onClick={() => openSource(null)}>← All sources</button>
               ) : (
-                <div className="section-intro">
-                  <h2 id="sources-h" className="section-title">Your sources</h2>
-                  <p className="muted small">
-                    {count(live)} live {live === 1 ? "listing" : "listings"} from {count(connected)} {connected === 1 ? "source" : "sources"}.
-                    Agents can only read what you list, in the window you set.
-                  </p>
-                </div>
+                <h2 id="sources-h" className="section-title">Your sources</h2>
               )}
               <button type="button" className="button button-small" onClick={() => openPicker(true)}>+ Connect a source</button>
             </div>
@@ -179,6 +191,25 @@ export default function DashboardView() {
               </AnimatePresence>
             </div>
           </section>
+
+          <AnimatePresence initial={false}>
+            {!opened && (
+              <motion.section
+                key="access-log"
+                aria-labelledby="log-h"
+                className="access-section"
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0, transition: { delay: 0.2, duration: 0.35 } }}
+                exit={{ opacity: 0, transition: { duration: 0.12 } }}
+              >
+                <div className="section-head">
+                  <h2 id="log-h" className="section-title">Agent access log</h2>
+                  <span className="live-label small"><span className="live-dot" aria-hidden="true" />Live</span>
+                </div>
+                <AccessLog reads={data.recent} sources={data.sources} now={now} fresh={fresh} />
+              </motion.section>
+            )}
+          </AnimatePresence>
         </LayoutGroup>
       </MotionConfig>
 

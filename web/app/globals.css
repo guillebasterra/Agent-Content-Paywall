@@ -392,37 +392,3 @@ a.picker-tile:hover { border-color: var(--border); background: var(--wash-2); }
   .source-stack { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
   .source-stack .source-card { flex: 0 0 240px; }
 }
-
-/* Hero: earnings beside the latest access, told as a sentence */
-.hero {
-  display: grid; grid-template-columns: minmax(240px, 0.75fr) 1.25fr; gap: 0;
-  border: 1px solid var(--hairline); border-radius: 22px; background: #ffffff; overflow: hidden; transition: background 1.2s;
-}
-.hero-fresh { background: #fff8f3; }
-.hero-earned { display: flex; flex-direction: column; gap: 10px; padding: 32px; background: var(--wash-2); }
-.hero-earned .stat-value { font-size: clamp(52px, 6.5vw, 80px); }
-.hero-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-.hero-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 15px; color: var(--body); }
-.hero-facts strong { font-weight: 600; color: var(--ink); }
-.hero-latest { display: flex; flex-direction: column; gap: 14px; padding: 32px 36px; min-width: 0; border-left: 1px solid var(--hairline); }
-.hero-access { display: flex; flex-direction: column; gap: 12px; }
-.hero-who { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; color: var(--muted); }
-.hero-question { margin: 0; font-size: clamp(22px, 2.6vw, 30px); line-height: 1.25; font-weight: 500; letter-spacing: -0.02em; color: var(--ink); overflow-wrap: anywhere; }
-.hero-question-plain { font-weight: 500; }
-.hero-read { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; color: var(--body); line-height: 1.6; }
-.hero-read .platform-mark { margin-top: 2px; }
-.hero-read strong { font-weight: 600; color: var(--ink); }
-.hero-amount { color: var(--ink); }
-.hero-signed { color: #15803d; font-weight: 500; }
-.hero-read a { color: var(--accent-text); }
-.hero-empty { margin: 0; font-size: 20px; line-height: 1.4; color: var(--muted); max-width: 46ch; }
-@media (max-width: 760px) {
-  .hero { grid-template-columns: 1fr; }
-  .hero-latest { border-left: 0; border-top: 1px solid var(--hairline); padding: 24px; }
-  .hero-earned { padding: 24px; }
-}
-
-.section-intro { display: flex; flex-direction: column; gap: 4px; max-width: 62ch; }
-.log-day { padding: 18px 4px 6px; font-size: 12px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--hairline); }
-.access-question { font-size: 16px; font-weight: 500; color: var(--ink); }
-.access-sub strong { font-weight: 500; color: var(--body); }
