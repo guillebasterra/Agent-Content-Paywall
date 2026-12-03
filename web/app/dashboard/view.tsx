@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Dashboard, count, reads, shortAddress, timeAgo, txUrl, usd } from "@/lib/api";
 import { writerFetch } from "@/lib/api-client";
 import AccessLog from "./access-log";
-import { ConnectCard, ConnectPicker, SourceCard, SourceDrawer } from "./sources";
+import { ConnectCard, ConnectPicker, SourceCard, SourceDetail } from "./sources";
 
 const POLL_MS = 3000;
 const FRESH_MS = 8000;
@@ -92,6 +93,14 @@ export default function DashboardView() {
     setQuery("connect", on ? "1" : null);
   }, []);
 
+  // Escape goes back to the grid, unless the picker is open (it closes itself first).
+  useEffect(() => {
+    if (!openKey || connecting) return;
+    const back = (e: KeyboardEvent) => e.key === "Escape" && openSource(null);
+    window.addEventListener("keydown", back);
+    return () => window.removeEventListener("keydown", back);
+  }, [openKey, connecting, openSource]);
+
   if (!data) {
     return (
       <main className="page">
@@ -147,26 +156,62 @@ export default function DashboardView() {
         </section>
       </div>
 
-      <section aria-labelledby="sources-h" className="sources">
-        <div className="section-head">
-          <h2 id="sources-h" className="section-title">Your sources</h2>
-          <button type="button" className="button button-small" onClick={() => openPicker(true)}>+ Connect a source</button>
-        </div>
-        <div className="source-grid">
-          {data.sources.map((source) => (
-            <SourceCard key={source.key} source={source} now={now} onOpen={() => openSource(source.key)} />
-          ))}
-          <ConnectCard onOpen={() => openPicker(true)} />
-        </div>
-      </section>
+      <MotionConfig reducedMotion="user">
+        <LayoutGroup>
+          <section aria-labelledby="sources-h" className="sources">
+            <div className="section-head">
+              {opened ? (
+                <button type="button" className="link-button back-link" onClick={() => openSource(null)}>← All sources</button>
+              ) : (
+                <h2 id="sources-h" className="section-title">Your sources</h2>
+              )}
+              <button type="button" className="button button-small" onClick={() => openPicker(true)}>+ Connect a source</button>
+            </div>
+            {/* One container whose layout changes, so the same cards stay mounted and fly from the grid to the stack. */}
+            <div className={opened ? "sources-browse" : "sources-all"}>
+              <div className={opened ? "source-stack" : "source-grid"}>
+                {data.sources.map((source, index) => (
+                  <SourceCard key={source.key} source={source} now={now} index={index} selected={source.key === opened?.key}
+                    onOpen={() => openSource(source.key === opened?.key ? null : source.key)} />
+                ))}
+                <ConnectCard compact={Boolean(opened)} index={data.sources.length} onOpen={() => openPicker(true)} />
+              </div>
+              <AnimatePresence mode="wait">
+                {opened && (
+                  <SourceDetail
+                    key={opened.key}
+                    source={opened}
+                    reads={data.recent}
+                    now={now}
+                    fresh={fresh}
+                    onClose={() => openSource(null)}
+                    onChanged={() => pollNow.current()}
+                  />
+                )}
+              </AnimatePresence>
+            </div>
+          </section>
 
-      <section aria-labelledby="log-h" className="access-section">
-        <div className="section-head">
-          <h2 id="log-h" className="section-title">Agent access log</h2>
-          <span className="live-label small"><span className="live-dot" aria-hidden="true" />Live</span>
-        </div>
-        <AccessLog reads={data.recent} sources={data.sources} now={now} fresh={fresh} />
-      </section>
+          <AnimatePresence initial={false}>
+            {!opened && (
+              <motion.section
+                key="access-log"
+                aria-labelledby="log-h"
+                className="access-section"
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0, transition: { delay: 0.2, duration: 0.35 } }}
+                exit={{ opacity: 0, transition: { duration: 0.12 } }}
+              >
+                <div className="section-head">
+                  <h2 id="log-h" className="section-title">Agent access log</h2>
+                  <span className="live-label small"><span className="live-dot" aria-hidden="true" />Live</span>
+                </div>
+                <AccessLog reads={data.recent} sources={data.sources} now={now} fresh={fresh} />
+              </motion.section>
+            )}
+          </AnimatePresence>
+        </LayoutGroup>
+      </MotionConfig>
 
       {onBase && (
         <p className="dashboard-note muted small">
@@ -194,16 +239,6 @@ export default function DashboardView() {
           requested={data.interest}
           onRequested={(platforms) => setData({ ...data, interest: platforms })}
           onClose={() => openPicker(false)}
-        />
-      )}
-      {opened && (
-        <SourceDrawer
-          source={opened}
-          reads={data.recent}
-          now={now}
-          fresh={fresh}
-          onClose={() => openSource(null)}
-          onChanged={() => pollNow.current()}
         />
       )}
     </main>

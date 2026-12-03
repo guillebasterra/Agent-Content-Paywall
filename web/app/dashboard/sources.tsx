@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { BRAND, type Platform, PlatformIcon } from "@/components/brand-icons";
 import { type Listing, type Read, type Source, count, errorMessage, reads as readsLabel, timeAgo, usd, windowRange, windowRule } from "@/lib/api";
@@ -28,8 +29,20 @@ export function PlatformMark({ platform, size = 40 }: { platform: Platform; size
   );
 }
 
-/** One connected source. The whole card opens its panel; a file dropped on Files goes straight to upload. */
-export function SourceCard({ source, now, onOpen }: { source: Source; now: number; onOpen: () => void }) {
+/** How cards move between the grid and the stack: a soft spring, each card a beat after the one before. */
+export const CARD_SPRING = { type: "spring", stiffness: 300, damping: 32, mass: 0.9 } as const;
+
+/**
+ * One connected source. The whole card opens it; a file dropped on Files goes straight to upload.
+ * It keeps one layout id in the grid and in the stack, so motion flies it from one place to the other.
+ */
+export function SourceCard({ source, now, onOpen, selected = false, index = 0 }: {
+  source: Source;
+  now: number;
+  onOpen: () => void;
+  selected?: boolean;
+  index?: number;
+}) {
   const router = useRouter();
   const [dragging, setDragging] = useState(false);
   const files = source.platform === "files";
@@ -37,9 +50,13 @@ export function SourceCard({ source, now, onOpen }: { source: Source; now: numbe
     ? `No ${NOUN[source.platform][1]} listed yet`
     : `${plural(source.live, NOUN[source.platform])} live${source.listings.length > source.live ? ` · ${count(source.listings.length - source.live)} paused` : ""}`;
   return (
-    <button
+    <motion.button
+      layout
+      transition={{ ...CARD_SPRING, delay: index * 0.03 }}
       type="button"
-      className={dragging ? "source-card source-card-drop" : "source-card"}
+      aria-pressed={selected}
+      className={["source-card", dragging && "source-card-drop", selected && "source-card-selected"].filter(Boolean).join(" ")}
+      style={selected ? ({ "--brand": BRAND[source.platform] } as React.CSSProperties) : undefined}
       onClick={onOpen}
       onDragOver={files ? (e) => { e.preventDefault(); setDragging(true); } : undefined}
       onDragLeave={files ? () => setDragging(false) : undefined}
@@ -53,33 +70,34 @@ export function SourceCard({ source, now, onOpen }: { source: Source; now: numbe
         }
       } : undefined}
     >
-      <span className="source-head">
+      <motion.span layout="position" className="source-head">
         <PlatformMark platform={source.platform} />
         <span className="source-names">
           <span className="source-name">{source.name}</span>
           <span className="muted small">{KIND[source.platform]} · {source.detail}</span>
         </span>
-      </span>
-      <span className={source.live ? "source-status source-status-live" : "source-status"}>
+      </motion.span>
+      <motion.span layout="position" className={source.live ? "source-status source-status-live" : "source-status"}>
         {source.live > 0 && <span className="live-dot" aria-hidden="true" />}
         {dragging ? "Drop to upload" : status}
-      </span>
-      <span className="source-stats">
+      </motion.span>
+      <motion.span layout="position" className="source-stats">
         <span><strong>{usd(source.earned_usd_micros)}</strong> earned</span>
         <span>{readsLabel(source.reads)}</span>
         <span className="muted">{source.last_read_at && now ? `last ${timeAgo(source.last_read_at, now)}` : "no reads yet"}</span>
-      </span>
-    </button>
+      </motion.span>
+    </motion.button>
   );
 }
 
-export function ConnectCard({ onOpen }: { onOpen: () => void }) {
+export function ConnectCard({ onOpen, compact = false, index = 0 }: { onOpen: () => void; compact?: boolean; index?: number }) {
   return (
-    <button type="button" className="source-card source-card-add" onClick={onOpen}>
-      <span className="source-add-plus" aria-hidden="true">+</span>
-      <span className="source-name">Connect a source</span>
-      <span className="muted small">Discord, Substack, files. Telegram, Patreon and Slack next.</span>
-    </button>
+    <motion.button layout transition={{ ...CARD_SPRING, delay: index * 0.03 }} type="button"
+      className={compact ? "source-card source-card-add source-card-add-compact" : "source-card source-card-add"} onClick={onOpen}>
+      <motion.span layout="position" className="source-add-plus" aria-hidden="true">+</motion.span>
+      <motion.span layout="position" className="source-name">Connect a source</motion.span>
+      {!compact && <span className="muted small">Discord, Substack, files. Telegram, Patreon and Slack next.</span>}
+    </motion.button>
   );
 }
 
@@ -325,8 +343,8 @@ function ListingRow({ listing, guildId, onSaved }: { listing: Listing; guildId: 
   );
 }
 
-/** A source opened up: what it is, every listing with its controls, and its own access log. */
-export function SourceDrawer({ source, reads, now, fresh, onClose, onChanged }: {
+/** A source opened up, beside the stack: what it is, every listing with its controls, and its own reads. */
+export function SourceDetail({ source, reads, now, fresh, onClose, onChanged }: {
   source: Source;
   reads: Read[];
   now: number;
@@ -334,26 +352,26 @@ export function SourceDrawer({ source, reads, now, fresh, onClose, onChanged }: 
   onClose: () => void;
   onChanged: () => void;
 }) {
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose]);
-
   const ids = new Set(source.listings.map((l) => l.id));
   const mine = reads.filter((r) => r.article_id && ids.has(r.article_id));
   return (
-    <div className="overlay overlay-side" onClick={onClose}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-h" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer-head" style={{ borderTopColor: BRAND[source.platform] }}>
+    <motion.section
+      className="detail"
+      aria-labelledby="detail-h"
+      style={{ "--brand": BRAND[source.platform] } as React.CSSProperties}
+      initial={{ opacity: 0, x: 28 }}
+      animate={{ opacity: 1, x: 0, transition: { delay: 0.22, duration: 0.4, ease: [0.22, 1, 0.36, 1] } }}
+      exit={{ opacity: 0, x: 12, transition: { duration: 0.14 } }}
+    >
+        <div className="drawer-head">
           <PlatformMark platform={source.platform} size={48} />
           <div className="drawer-names">
-            <h2 id="drawer-h" className="dialog-title">{source.name}</h2>
+            <h2 id="detail-h" className="dialog-title">{source.name}</h2>
             <span className="muted small">
               {KIND[source.platform]} · {source.detail}{source.connected_as ? ` · connected as ${source.connected_as}` : ""}
             </span>
           </div>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>×</button>
+          <button type="button" className="icon-button" aria-label="Back to all sources" onClick={onClose}>×</button>
         </div>
 
         <div className="drawer-stats">
@@ -385,7 +403,6 @@ export function SourceDrawer({ source, reads, now, fresh, onClose, onChanged }: 
           <h3 id="source-log-h" className="section-title">Agent reads from {source.name}</h3>
           <AccessLog reads={mine} sources={[source]} now={now} fresh={fresh} empty="No agent has paid for this yet." />
         </section>
-      </aside>
-    </div>
+    </motion.section>
   );
 }
