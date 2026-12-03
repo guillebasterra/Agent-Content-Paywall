@@ -17,6 +17,7 @@ from .rails.settle import response_json, with_json
 ARTICLE_PATH = re.compile(r"^/articles/([^/]+)$")
 UNKNOWN_AGENT = "unknown"
 MAX_AGENT_NAME = 64
+MAX_PURPOSE = 300
 
 
 def article_id_from(request: Request) -> str | None:
@@ -24,8 +25,8 @@ def article_id_from(request: Request) -> str | None:
     return match[1] if match else None
 
 
-def _clean(raw: str) -> str:
-    return "".join(ch for ch in raw if ch.isprintable()).strip()[:MAX_AGENT_NAME]
+def _clean(raw: str, limit: int = MAX_AGENT_NAME) -> str:
+    return "".join(ch for ch in " ".join(raw.split()) if ch.isprintable())[:limit]
 
 
 def agent_name(request: Request) -> str:
@@ -42,6 +43,11 @@ def agent_name(request: Request) -> str:
     return product or UNKNOWN_AGENT
 
 
+def agent_purpose(request: Request) -> str | None:
+    """What the agent says it's asking, from X-Agent-Purpose. Self-reported, like the name. None if absent."""
+    return _clean(request.headers.get("X-Agent-Purpose", ""), MAX_PURPOSE) or None
+
+
 def agent_allowed(article: dict, agent: str) -> bool:
     allowed = article["allowed_agents"]
     return "*" in allowed or agent.casefold() in {a.casefold() for a in allowed}
@@ -54,6 +60,9 @@ def paywall(db: Database, rails: Sequence[PaymentRail]):
         article = db.article(article_id) if article_id and request.method == "GET" else None
         if article is None:
             return await call_next(request)
+        if article["paused"]:
+            # The owner has taken it off sale: no challenge, no charge.
+            return JSONResponse(status_code=404, content={"error": "not_for_sale", "detail": "The owner has paused this listing."})
 
         rail = next(r for r in rails if r.handles(request))
         identity = getattr(rail, "authenticated_agent", None)

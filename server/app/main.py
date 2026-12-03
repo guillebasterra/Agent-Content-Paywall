@@ -42,6 +42,7 @@ from .rails.settle import Settlements
 from .rails.stripe_credit import StripeCreditRail, bearer_key, hash_key, new_api_key
 from .rails.xrpl import XrplRail, pay_to_address
 from .receipts import ReceiptSigner
+from .sources import sources_routes, writer_sources
 from .session import DEMO_WRITER_EMAIL, DEMO_WRITER_ID, DEMO_WRITER_NAME, DemoAuth, SupabaseAuth, current_writer
 from .storage import SupabaseStorage
 from .substack import SubstackClient, SubstackError, html_to_text, is_importable, new_code, owned_publications, parse_handle, readers
@@ -219,12 +220,12 @@ Each result has the paid url and the arguments for Coinbase payments-mcp's make_
 Network: {config.BASE_NETWORK} (Base mainnet). Asset: USDC. Scheme: exact. Pay to: {config.TREASURY_BASE_ADDRESS}.
 The amount is the article's price_usd in USDC atomic units (6 decimals): $0.40 is 400000.
 
-1. GET {base}/articles/<id> with an X-Agent-Name header naming your agent (for example "Claude").
+1. GET {base}/articles/<id> with an X-Agent-Name header naming your agent (for example "Claude"), and optionally X-Agent-Purpose with the question you are answering. The owner sees both, and the receipt signs them.
 2. The response is 402. The PAYMENT-REQUIRED header holds the x402 v2 challenge (base64 JSON): accepts[0] has scheme, network, amount, asset and payTo.
 3. Sign the USDC authorization and repeat the GET with it in a PAYMENT-SIGNATURE header. Any x402 v2 client does steps 2 and 3, for example Coinbase's payments-mcp (make_http_request_with_x402) or the x402 SDKs.
 4. The response is 200 with the article body and a signed receipt. The PAYMENT-RESPONSE header carries the settlement and transaction hash.
 
-A 403 means the writer does not sell this article to your agent: check allowed_agents in the catalog first. A 404 means no such article. Neither costs anything.
+A 403 means the writer does not sell this article to your agent: check allowed_agents in the catalog first. A 404 means no such article, or one the owner has paused. Neither costs anything.
 Each read is charged, so keep your copy.
 
 ## Live Discord channels
@@ -381,7 +382,7 @@ def create_app(
 
     def catalog_items(q: str | None = None, sort: str = "reads") -> list[dict]:
         discord.refresh_stale()  # Discord listings' free metadata, in the background when it's old
-        items = [listing(a) for a in db.articles(sort)]
+        items = [listing(a) for a in db.articles(sort, for_sale=True)]
         if not q:
             return items
         # Best match first; ties keep the requested sort. The MCP shows only the top results.
@@ -390,7 +391,7 @@ def create_app(
 
     def catalog_entry(article_id: str) -> dict | None:
         a = db.article(article_id)
-        return listing(a) if a else None
+        return listing(a) if a and not a["paused"] else None
 
     # The Toll Gate MCP for remote clients (e.g. a Claude custom connector), on the same catalog.
     # Read-only and public, so no auth. Stateless with JSON replies: any instance can answer, nothing to resume.
@@ -655,7 +656,10 @@ def create_app(
 
     @app.get("/me/dashboard")
     def dashboard(writer: Writer):
+        mine = db.dashboard(writer["id"])
         return {
+            "sources": writer_sources(db, writer["id"], mine["pieces"]),
+            "interest": db.source_interest(writer["id"]),
             "writer": {"name": writer["name"]},
             "payout": {
                 "method": writer["payout_method"],
@@ -664,7 +668,7 @@ def create_app(
             },
             "xrp_usd_rate": str(config.XRP_USD_RATE),
             "payment": _payment_info(),
-            **db.dashboard(writer["id"]),
+            **mine,
         }
 
     # --- Substack: prove the account is yours, then import free posts ---
@@ -810,6 +814,8 @@ def create_app(
 
     # --- Discord: connect a server with Discord sign-in, then sell a channel's live window ---
     app.include_router(discord_routes(db, discord, discord_oauth, listing, lambda title: _unique_id(db, title)))
+    # --- sources: edit or pause a listing, ask for a platform ---
+    app.include_router(sources_routes(db, discord, listing))
 
     @app.post("/articles", status_code=201)
     async def create_article(

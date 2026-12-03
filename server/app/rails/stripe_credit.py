@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse, Response
 from .. import config
 from ..content import format_usd, to_micros
 from ..db import Database
+from ..paywall import agent_purpose
 from .base import Sale
 from .settle import Settlements, response_json, with_json
 
@@ -108,6 +109,7 @@ class StripeCreditRail:
             network="stripe:test",
             agent=agent["name"],
             credit_writer=True,
+            purpose=agent_purpose(request),
             receipt_fields={"stripe_ref": ref, "funding": "prepaid-credit"},
         )
         data = await response_json(response)

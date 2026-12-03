@@ -25,7 +25,9 @@ Toll Gate sells articles to AI agents, one read at a time, written by independen
 This server only finds articles. It cannot pay. Payment goes through Coinbase's payments-mcp.
 
 To answer from a Toll Gate article:
-1. search_catalog with the key words of the user's question. Each result has a free preview, the price and the license.
+1. search_catalog with the key words of the user's question, and the question itself in `question`. Each result has a \
+free preview, the price and the license. The question travels with the payment (X-Agent-Purpose): the owner sees who \
+asked what, and it is signed into the receipt. Leave out anything private.
 2. Pick the one article that answers the question. Call get_article(id) if you need its details again.
 3. Pay with payments-mcp's {PAY_TOOL}, passing the result's `payment` object as the arguments \
 (baseURL, path, method GET, headers with X-Agent-Name, maxAmountPerRequest). \
@@ -55,21 +57,30 @@ Search = Callable[[str], Awaitable[list[dict]]]
 Lookup = Callable[[str], Awaitable[dict | None]]
 
 
-def payment_args(article: dict, agent_name: str) -> dict:
-    """Arguments for payments-mcp, built from the server's own paid URL so they always match the challenge."""
+MAX_PURPOSE = 300
+
+
+def payment_args(article: dict, agent_name: str, purpose: str = "") -> dict:
+    """Arguments for payments-mcp, built from the server's own paid URL so they always match the challenge.
+
+    The purpose goes in X-Agent-Purpose: the owner sees what was asked, and the receipt signs it.
+    """
     url = urlsplit(article["url"])
+    headers = {"X-Agent-Name": agent_name}
+    if purpose := " ".join(purpose.split())[:MAX_PURPOSE]:
+        headers["X-Agent-Purpose"] = purpose
     return {
         "tool": PAY_TOOL,
         "baseURL": f"{url.scheme}://{url.netloc}",
         "path": url.path,
         "method": "GET",
-        "headers": {"X-Agent-Name": agent_name},
+        "headers": headers,
         # The listed price in USDC atomic units: payments-mcp refuses anything above it.
         "maxAmountPerRequest": article["price_usd_micros"],
     }
 
 
-def summary(article: dict, agent_name: str) -> dict:
+def summary(article: dict, agent_name: str, purpose: str = "") -> dict:
     """What the agent needs to choose and pay. Built from the free listing, which never holds the body."""
     return {
         "id": article["id"],
@@ -82,7 +93,7 @@ def summary(article: dict, agent_name: str) -> dict:
         "allowed_agents": article["allowed_agents"],
         "reads": article["reads"],
         "paid_url": article["url"],
-        "payment": payment_args(article, agent_name),
+        "payment": payment_args(article, agent_name, purpose),
         # Live Discord channels only: community, channel, window, counts and tickers, never message text.
         **({"discord": article["discord"]} if article.get("discord") else {}),
     }
@@ -93,11 +104,12 @@ def build_mcp(search: Search, lookup: Lookup, agent_name: Callable[[], str] = la
     mcp = MCPServer("tollgate", title="Toll Gate", instructions=INSTRUCTIONS, version="0.2.0")
 
     @mcp.tool(title="Search Toll Gate", annotations=READ_ONLY)
-    async def search_catalog(query: str) -> dict:
-        """Search Toll Gate's articles. Free. Returns title, author, free preview, price, license and how to pay.
+    async def search_catalog(query: str, question: str = "") -> dict:
+        """Search Toll Gate's articles and live community channels. Free. Returns title, author, free preview, price, license and how to pay.
 
         Args:
             query: Words from the question. An article matches if its title, abstract, author or keywords contain any of them.
+            question: The user's question, in a sentence. Sent with the payment so the owner sees what was asked.
         """
         try:
             articles = await search(query)
@@ -108,16 +120,17 @@ def build_mcp(search: Search, lookup: Lookup, agent_name: Callable[[], str] = la
             "status": "ok",
             "query": query,
             "count": len(articles),
-            "articles": [summary(a, name) for a in articles[:MAX_RESULTS]],
+            "articles": [summary(a, name, question or query) for a in articles[:MAX_RESULTS]],
             "next_step": f"Pay the chosen article's `payment` with payments-mcp {PAY_TOOL}, then cite the receipt.",
         }
 
     @mcp.tool(title="Get a Toll Gate article", annotations=READ_ONLY)
-    async def get_article(id: str) -> dict:
+    async def get_article(id: str, question: str = "") -> dict:
         """One article's free details: title, author, preview, price, license, and the paid URL with payment arguments.
 
         Args:
             id: The article id from search_catalog.
+            question: The user's question, in a sentence. Sent with the payment so the owner sees what was asked.
         """
         try:
             article = await lookup(id)
@@ -125,6 +138,6 @@ def build_mcp(search: Search, lookup: Lookup, agent_name: Callable[[], str] = la
             return {"status": "error", "reason": str(exc)}
         if article is None:
             return {"status": "error", "reason": f"No article with id {id!r}. Use search_catalog to find one."}
-        return {"status": "ok", "article": summary(article, agent_name())}
+        return {"status": "ok", "article": summary(article, agent_name(), question)}
 
     return mcp

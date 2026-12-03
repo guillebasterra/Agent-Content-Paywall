@@ -23,6 +23,7 @@ class Sale:
     credit_writer: bool  # True when the platform holds the money and owes it to the writer.
     receipt_fields: dict = field(default_factory=dict)
     fee_usd_micros: int = 0  # The platform's share. The writer is credited the rest.
+    purpose: str | None = None  # What the agent said it was asking (X-Agent-Purpose). Shown to the owner, signed.
 
 
 class PaymentRail(Protocol):

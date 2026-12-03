@@ -18,7 +18,7 @@ from psycopg_pool import ConnectionPool
 
 TABLES = [
     "writers", "articles", "agents", "purchases", "ledger_entries", "substack_links", "substack_imports",
-    "discord_links", "discord_listings",
+    "discord_links", "discord_listings", "source_interest",
 ]
 
 SCHEMA = """
@@ -118,6 +118,12 @@ CREATE TABLE IF NOT EXISTS discord_listings (
     meta              TEXT NOT NULL,
     refreshed_at      TEXT NOT NULL,
     created_at        TEXT NOT NULL DEFAULT {now}
+);
+CREATE TABLE IF NOT EXISTS source_interest (
+    writer_id         TEXT NOT NULL REFERENCES writers(id),
+    platform          TEXT NOT NULL,
+    created_at        TEXT NOT NULL DEFAULT {now},
+    PRIMARY KEY (writer_id, platform)
 )
 """
 
@@ -135,6 +141,8 @@ ADDED_COLUMNS = [
     ("writers", "stripe_details_submitted", "INTEGER NOT NULL DEFAULT 0"),
     ("writers", "stripe_payouts_enabled", "INTEGER NOT NULL DEFAULT 0"),
     ("purchases", "fee_usd_micros", "BIGINT NOT NULL DEFAULT 0"),
+    ("articles", "paused", "INTEGER NOT NULL DEFAULT 0"),  # 1: not for sale, hidden from the catalog
+    ("purchases", "purpose", "TEXT"),  # what the agent said it was asking, from X-Agent-Purpose
 ]
 
 # The rate the site displayed before prices moved to USD (1 XRP = $2). One drop is two micro-dollars.
@@ -489,6 +497,55 @@ class Database:
             else:
                 c.execute("UPDATE articles SET keywords = ?, body = ? WHERE id = ?", (json.dumps(keywords), body, article_id))
 
+    # --- editing a listing ---
+
+    EDITABLE = {"title", "abstract", "price_usd_micros", "allowed_agents", "paused"}
+
+    def update_article(self, article_id: str, changes: dict) -> None:
+        """Only the fields in EDITABLE; lists are stored as JSON like everywhere else."""
+        fields = {k: v for k, v in changes.items() if k in self.EDITABLE}
+        if not fields:
+            return
+        values = [json.dumps(v) if k == "allowed_agents" else (int(v) if k == "paused" else v) for k, v in fields.items()]
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        with self._conn() as c:
+            c.execute(f"UPDATE articles SET {sets} WHERE id = ?", (*values, article_id))
+
+    def update_discord_window(self, article_id: str, *, window_days: int, delay_hours: int) -> None:
+        with self._conn() as c:
+            c.execute(
+                "UPDATE discord_listings SET window_days = ?, delay_hours = ? WHERE article_id = ?",
+                (window_days, delay_hours, article_id),
+            )
+
+    def last_reads(self, writer_id: str) -> dict[str, str]:
+        """Article id → when an agent last paid for it, for one writer's articles."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT p.article_id, MAX(p.created_at) AS at FROM purchases p JOIN articles a ON a.id = p.article_id "
+                "WHERE a.writer_id = ? GROUP BY p.article_id",
+                (writer_id,),
+            ).fetchall()
+        return {r["article_id"]: r["at"] for r in rows}
+
+    # --- platforms writers want next ---
+
+    def add_source_interest(self, writer_id: str, platform: str) -> None:
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO source_interest (writer_id, platform) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                (writer_id, platform),
+            )
+
+    def source_interest(self, writer_id: str | None = None) -> list[dict]:
+        """One writer's requests, or the count per platform across everyone."""
+        with self._conn() as c:
+            if writer_id:
+                rows = c.execute("SELECT platform FROM source_interest WHERE writer_id = ? ORDER BY platform", (writer_id,))
+                return [r["platform"] for r in rows.fetchall()]
+            rows = c.execute("SELECT platform, COUNT(*) AS writers FROM source_interest GROUP BY platform ORDER BY writers DESC")
+            return [dict(r) for r in rows.fetchall()]
+
     def set_price(self, price_usd_micros: int, article_id: str | None = None) -> int:
         """Reprice one article, or every article when no id is given. Returns how many changed."""
         with self._conn() as c:
@@ -511,16 +568,18 @@ class Database:
             row = c.execute(f"{ARTICLE_SELECT} WHERE a.id = ?", (article_id,)).fetchone()
         return _article(row) if row else None
 
-    def articles(self, sort: str = "reads") -> list[dict]:
+    def articles(self, sort: str = "reads", *, for_sale: bool = False) -> list[dict]:
+        """Every article, or only those for sale (not paused) for the public catalog."""
+        where = "WHERE a.paused = 0 " if for_sale else ""
         with self._conn() as c:
-            rows = c.execute(f"{ARTICLE_SELECT} ORDER BY {SORTS[sort]}").fetchall()
+            rows = c.execute(f"{ARTICLE_SELECT} {where}ORDER BY {SORTS[sort]}").fetchall()
         return [_article(r) for r in rows]
 
     # --- purchases ---
 
     def record_purchase(
         self, *, ref, rail, article_id, writer_id, payer, pay_to, amount_usd_micros, amount_native,
-        network, receipt, agent, credit_writer=False, fee_usd_micros=0, debit_agent_id=None,
+        network, receipt, agent, credit_writer=False, fee_usd_micros=0, debit_agent_id=None, purpose=None,
     ) -> bool:
         """Write the purchase and its ledger entries in one transaction. A repeated ref changes nothing.
 
@@ -539,10 +598,10 @@ class Database:
                 self._ledger(c, "agent", debit_agent_id, "read_debit", -amount_usd_micros, ref)
             inserted = c.execute(
                 "INSERT INTO purchases (tx_hash, rail, article_id, writer_id, payer, pay_to, amount_usd_micros, "
-                "amount_native, network, receipt, agent, fee_usd_micros) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT DO NOTHING",
+                "amount_native, network, receipt, agent, fee_usd_micros, purpose) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
                 (ref, rail, article_id, writer_id, payer, pay_to, amount_usd_micros, amount_native,
-                 network, json.dumps(receipt), agent, fee_usd_micros),
+                 network, json.dumps(receipt), agent, fee_usd_micros, purpose),
             ).rowcount
             if inserted and credit_writer:
                 self._ledger(c, "writer", writer_id, "read_accrual", amount_usd_micros - fee_usd_micros, ref)
@@ -638,8 +697,8 @@ class Database:
                 (month, writer_id),
             ).fetchone()
             recent = c.execute(
-                "SELECT p.tx_hash, p.rail, p.network, p.amount_usd_micros, p.fee_usd_micros, p.agent, p.created_at, a.title "
-                f"{mine} ORDER BY p.id DESC LIMIT 10",
+                "SELECT p.tx_hash, p.rail, p.network, p.amount_usd_micros, p.fee_usd_micros, p.agent, p.created_at, "
+                f"p.purpose, p.receipt, p.article_id, a.title {mine} ORDER BY p.id DESC LIMIT 25",
                 (writer_id,),
             ).fetchall()
             by_agent = c.execute(
@@ -661,7 +720,7 @@ class Database:
         agents: dict[str, list[str]] = {}
         for row in agents_per_piece:
             agents.setdefault(row["article_id"], []).append(row["agent"])
-        recent = [dict(r) for r in recent]
+        recent = [{**dict(r), "receipt": json.loads(r["receipt"])} for r in recent]
         return {
             "totals": dict(totals),
             "latest": recent[0] if recent else None,
@@ -676,6 +735,10 @@ class Database:
                     "earned_usd_micros": p["earned_usd_micros"],
                     "agents": agents.get(p["id"], []),
                     "discord": json.loads(p["discord"]) if p["discord"] else None,
+                    "abstract": p["abstract"],
+                    "allowed_agents": json.loads(p["allowed_agents"]),
+                    "paused": bool(p["paused"]),
+                    "created_at": p["created_at"],
                 }
                 for p in pieces
             ],

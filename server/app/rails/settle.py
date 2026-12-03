@@ -32,6 +32,7 @@ class Settlements:
             "payer": sale.payer,
             "network": sale.network,
             "agent": sale.agent,
+            **({"purpose": sale.purpose} if sale.purpose else {}),
             **sale.receipt_fields,
         })
 
@@ -52,6 +53,7 @@ class Settlements:
             credit_writer=sale.credit_writer,
             fee_usd_micros=sale.fee_usd_micros,
             debit_agent_id=debit_agent_id,
+            purpose=sale.purpose,
         )
 
 

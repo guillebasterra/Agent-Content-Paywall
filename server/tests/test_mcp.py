@@ -71,10 +71,24 @@ def test_search_returns_the_servers_own_paid_url_and_payment_arguments(app):
         "baseURL": PUBLIC,
         "path": "/articles/seeded",
         "method": "GET",
-        "headers": {"X-Agent-Name": "Claude"},
+        "headers": {"X-Agent-Name": "Claude", "X-Agent-Purpose": "why frost fans"},
         "maxAmountPerRequest": 400_000,
     }
     assert "word199" not in json.dumps(result)
+
+
+def test_the_users_question_travels_with_the_payment(app):
+    async def run(client):
+        asked = "What do Halden orchards do about frost?"
+        return (text(await client.call_tool("search_catalog", {"query": "frost", "question": asked})),
+                text(await client.call_tool("get_article", {"id": "seeded", "question": "  why\n2.4 degrees? " + "x" * 400})),
+                text(await client.call_tool("get_article", {"id": "seeded"})))
+
+    searched, long, plain = session(app, run)
+    assert searched["articles"][0]["payment"]["headers"]["X-Agent-Purpose"] == "What do Halden orchards do about frost?"
+    purpose = long["article"]["payment"]["headers"]["X-Agent-Purpose"]
+    assert purpose.startswith("why 2.4 degrees? x") and len(purpose) == 300
+    assert plain["article"]["payment"]["headers"] == {"X-Agent-Name": "Claude"}
 
 
 def test_get_article_and_unknown_id(app):

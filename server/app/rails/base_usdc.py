@@ -29,6 +29,7 @@ from x402.schemas import AssetAmount, PaymentPayload
 
 from .. import config
 from ..content import format_usd
+from ..paywall import agent_purpose
 from .base import Sale
 from .settle import Settlements, response_json, with_json
 
@@ -206,6 +207,7 @@ class BaseUsdcRail:
             agent=agent,
             credit_writer=True,
             fee_usd_micros=fee,
+            purpose=agent_purpose(request),
             receipt_fields={
                 "asset": "USDC",
                 "asset_address": accepted.asset,

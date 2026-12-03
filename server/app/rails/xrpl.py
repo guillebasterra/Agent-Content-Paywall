@@ -19,6 +19,7 @@ from x402_xrpl.types import PaymentPayload, PaymentRequirements
 
 from .. import config
 from ..content import usd_to_drops
+from ..paywall import agent_purpose
 from .base import Sale
 from .settle import Settlements, response_json, with_json
 
@@ -127,6 +128,7 @@ class XrplRail:
             network=settlement.get("network") or config.NETWORK,
             agent=self.agent_name(request),
             credit_writer=accepted.pay_to == config.TREASURY_ADDRESS,
+            purpose=agent_purpose(request),
             receipt_fields={
                 "price_drops": int(accepted.amount),
                 "tx_hash": tx_hash,

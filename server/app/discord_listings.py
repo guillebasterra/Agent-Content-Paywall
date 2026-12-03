@@ -164,7 +164,7 @@ class DiscordChannels:
             raise ChannelTaken
         return digest
 
-    def _save(self, article_id: str, digest: Digest) -> None:
+    def save(self, article_id: str, digest: Digest) -> None:
         self.db.save_discord_read(article_id, meta=digest.meta(), keywords=keywords(digest), body=digest.body)
 
     def read(self, article: dict) -> dict:
@@ -183,7 +183,7 @@ class DiscordChannels:
             notice = (f"Discord couldn't be reached at {readable(self.clock())}, so this is the last good copy, "
                       f"fetched at {readable(parse_time(meta['fetched_at']))}. Newer messages may be missing.")
             return {"body": f"Note: {notice}\n\n{article['body']}", "window": window_info(meta, live=False, notice=notice)}
-        self._save(article["id"], digest)
+        self.save(article["id"], digest)
         if not digest.messages:
             raise EmptyWindow(
                 f"No messages in #{digest.channel} passed the filter between {readable(digest.start)} and "
@@ -209,7 +209,7 @@ class DiscordChannels:
     def _refresh(self, listing: dict) -> None:
         try:
             digest = self.digest(listing["guild_id"], listing["channel_id"], listing["window_days"], listing["delay_hours"])
-            self._save(listing["article_id"], digest)
+            self.save(listing["article_id"], digest)
         except ImportFailure as exc:
             log.warning("Discord refresh failed for %s: %s", listing["article_id"], exc)
         except Exception:
