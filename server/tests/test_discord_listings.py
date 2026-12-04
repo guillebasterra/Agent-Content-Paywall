@@ -154,7 +154,8 @@ def test_channels_need_a_connected_server_and_list_only_readable_ones(client, di
     connect(client, discord)
     data = client.get(f"/me/discord/servers/{GUILD}/channels").json()
     assert [c["name"] for c in data["channels"]] == ["general", "stock-research"]
-    assert data["channels"][1] == {"id": CHANNEL, "name": "stock-research", "category": "INVESTOR DISCUSSIONS", "article_id": None}
+    assert data["channels"][1] == {"id": CHANNEL, "name": "stock-research", "category": "INVESTOR DISCUSSIONS", "article_id": None,
+                                 "relist": None}
     assert client.get(f"/me/discord/servers/{GUILD}/channels", headers={"X-Test-Writer": "bob"}).status_code == 403
 
 

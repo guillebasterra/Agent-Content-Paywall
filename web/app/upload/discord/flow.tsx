@@ -16,7 +16,10 @@ type Status = {
   defaults: { window_days: number; delay_hours: number; max_days: number; max_delay_hours: number };
 };
 
-type Channel = { id: string; name: string; category: string | null; article_id: string | null };
+/** Your own listing of a channel, paused because the server was disconnected: publishing it again relists it. */
+type Relist = { article_id: string; title: string; summary: string; price_usd: string; window_days: number; delay_hours: number };
+
+type Channel = { id: string; name: string; category: string | null; article_id: string | null; relist: Relist | null };
 
 type Preview = DiscordMeta & { title: string; truncated: boolean; body: string };
 
@@ -72,7 +75,14 @@ export default function DiscordListing() {
     if (!guildId) return;
     setChannels(null);
     setChannelId(null);
-    call(`/me/discord/servers/${guildId}/channels`).then((data) => data && setChannels(data.channels));
+    call(`/me/discord/servers/${guildId}/channels`).then((data) => {
+      if (!data) return;
+      setChannels(data.channels);
+      // Back after a reconnect: open the one channel you had listed, ready to publish again.
+      const paused = (data.channels as Channel[]).filter((c) => c.relist);
+      if (paused.length === 1) chooseChannel(paused[0].id, data.channels);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guildId, call]);
 
   const daysNumber = Number(days);
@@ -136,11 +146,19 @@ export default function DiscordListing() {
     else setBusy(false);
   }
 
-  function chooseChannel(id: string) {
+  function chooseChannel(id: string, list: Channel[] | null = channels) {
+    const again = list?.find((c) => c.id === id)?.relist;
     setChannelId(id);
     setPreview(null);
-    setTitle("");
+    setTitle(again?.title ?? "");
     setPublished(null);
+    if (again) {
+      // The listing's own settings, so publishing again sells the same window it did before.
+      setSummary(again.summary);
+      setPrice(again.price_usd);
+      setDays(String(again.window_days));
+      setDelay(String(again.delay_hours));
+    }
   }
 
   async function publish() {
@@ -156,7 +174,7 @@ export default function DiscordListing() {
     });
     if (data) {
       setPublished({ id: data.id, title: data.title });
-      setChannels((current) => current?.map((c) => (c.id === channelId ? { ...c, article_id: data.id } : c)) ?? null);
+      setChannels((current) => current?.map((c) => (c.id === channelId ? { ...c, article_id: data.id, relist: null } : c)) ?? null);
     }
     setBusy(false);
   }
@@ -164,7 +182,8 @@ export default function DiscordListing() {
   const server = status?.servers.find((s) => s.guild_id === guildId);
   const channel = channels?.find((c) => c.id === channelId);
   const step = !status ? 0 : !server ? 1 : !channel ? 2 : published ? 5 : 4;
-  const canPublish = Boolean(preview && channel && !channel.article_id && title.trim() && summary.trim() && rights && windowOk && !busy);
+  const again = Boolean(channel?.relist);
+  const canPublish = Boolean(preview && channel && (!channel.article_id || again) && title.trim() && summary.trim() && rights && windowOk && !busy);
 
   return (
     <div className="screen">
@@ -172,7 +191,7 @@ export default function DiscordListing() {
         <Link href="/dashboard" className="back">← Dashboard</Link>
         {step === 4 && (
           <button type="button" className="button" disabled={!canPublish} onClick={publish}>
-            {busy ? "Publishing…" : "Publish"}
+            {busy ? "Publishing…" : again ? "Publish again" : "Publish"}
           </button>
         )}
       </header>
@@ -242,15 +261,15 @@ export default function DiscordListing() {
               <ul className="substack-posts">
                 {channels.map((c) => (
                   <li key={c.id}>
-                    <label className={c.article_id ? "substack-post substack-post-off" : "substack-post"}>
-                      <input type="radio" name="channel" disabled={Boolean(c.article_id)} checked={c.id === channelId}
+                    <label className={c.article_id && !c.relist ? "substack-post substack-post-off" : "substack-post"}>
+                      <input type="radio" name="channel" disabled={Boolean(c.article_id && !c.relist)} checked={c.id === channelId}
                         onChange={() => chooseChannel(c.id)} />
                       <span className="substack-post-text">
                         <span className="substack-post-title">#{c.name}</span>
                         {c.category && <span className="muted small">{c.category}</span>}
                       </span>
                       <span className="substack-post-tag mono">
-                        {c.article_id ? <Link href={`/articles/${encodeURIComponent(c.article_id)}`}>On Toll Gate</Link> : ""}
+                        {c.relist ? "Paused · publish again" : c.article_id ? <Link href={`/articles/${encodeURIComponent(c.article_id)}`}>On Toll Gate</Link> : ""}
                       </span>
                     </label>
                   </li>
@@ -357,7 +376,7 @@ export default function DiscordListing() {
                   </p>
                   <div>
                     <button type="button" className="button" disabled={!canPublish} onClick={publish}>
-                      {busy ? "Publishing…" : "Publish"}
+                      {busy ? "Publishing…" : again ? "Publish again" : "Publish"}
                     </button>
                   </div>
                 </div>

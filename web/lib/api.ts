@@ -92,6 +92,8 @@ export type Source = {
   name: string;
   detail: string;
   connected_as: string | null;
+  /** False once the owner disconnects it: its listings are paused, its sales and receipts stay. */
+  connected: boolean;
   manage_url: string;
   add_label: string;
   listings: Listing[];

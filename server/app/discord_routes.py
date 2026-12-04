@@ -106,6 +106,25 @@ def discord_routes(
         db.save_discord_link(writer["id"], link)
         return {k: link[k] for k in ("guild_id", "guild_name", "access", "discord_username")}
 
+    @router.delete("/me/discord/servers/{guild_id}")
+    def disconnect(guild_id: Snowflake, writer: Writer):
+        """Forget this server and take its channels off sale. Listings, sales and receipts stay, so
+        connecting again and publishing the same channel relists it. Toll Gate's bot stays in the server
+        until the owner removes it in Discord."""
+        linked(writer, guild_id)
+        return {"guild_id": guild_id, "paused": db.remove_discord_link(writer["id"], guild_id)}
+
+    def relist_of(writer: dict, article_id: str | None) -> dict | None:
+        """This writer's paused listing of a channel, as the form needs it to publish it again."""
+        if not article_id:
+            return None
+        item, article = db.discord_listing(article_id), db.article(article_id)
+        if not item or not article or item["writer_id"] != writer["id"] or not article["paused"]:
+            return None
+        return {"article_id": article_id, "title": article["title"], "summary": article["abstract"],
+                "price_usd": listing(article)["price_usd"], "window_days": item["window_days"],
+                "delay_hours": item["delay_hours"]}
+
     @router.get("/me/discord/servers/{guild_id}/channels")
     def server_channels(guild_id: Snowflake, writer: Writer):
         link = linked(writer, guild_id)
@@ -113,6 +132,7 @@ def discord_routes(
             found = channels.channels(guild_id)
         except ImportFailure as exc:
             raise discord_failed(exc) from None
+        found = [{**c, "relist": relist_of(writer, c.get("article_id"))} for c in found]
         return {"server": {"guild_id": guild_id, "guild_name": link["guild_name"]}, "channels": found}
 
     @router.post("/me/discord/preview")
@@ -138,6 +158,19 @@ def discord_routes(
         title = body.title.strip()
         if not title:
             raise HTTPException(422, "A title is required.")
+        relist = relist_of(writer, (db.discord_listing_for_channel(body.channel_id) or {}).get("article_id"))
+        if relist:
+            # Listed before and paused (disconnected): publish the same listing again, so its sales stay with it.
+            article_id = relist["article_id"]
+            try:
+                digest = channels.digest(body.guild_id, body.channel_id, body.window_days, body.delay_hours)
+            except ImportFailure as exc:
+                raise discord_failed(exc) from None
+            db.update_discord_window(article_id, window_days=body.window_days, delay_hours=body.delay_hours)
+            channels.save(article_id, digest)
+            db.update_article(article_id, {"title": title, "abstract": body.summary.strip(),
+                                           "price_usd_micros": price, "paused": False})
+            return listing(db.article(article_id))
         article = {"id": unique_id(title), "writer_id": writer["id"], "title": title,
                    "abstract": body.summary.strip(), "price_usd_micros": price}
         try:

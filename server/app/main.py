@@ -735,6 +735,14 @@ def create_app(
         db.verify_substack_link(writer["id"], readers(profile))
         return _substack_status(writer["id"])
 
+    @app.delete("/me/substack")
+    def substack_disconnect(writer: Writer):
+        """Forget the verified Substack account and take its imported posts off sale. The posts, their
+        sales and receipts stay; verifying again lets the writer publish them again."""
+        if not db.substack_link(writer["id"]) and not db.substack_imports(writer["id"]):
+            raise HTTPException(404, "No Substack is connected.")
+        return {"paused": db.remove_substack_link(writer["id"])}
+
     @app.get("/me/substack/posts")
     async def substack_posts(writer: Writer):
         link = _verified_link(writer["id"])
@@ -753,6 +761,7 @@ def create_app(
                 "audience": p.get("audience"),
                 "importable": is_importable(p),
                 "article_id": imported.get(p["id"]),
+                "paused": bool(imported.get(p["id"]) and (db.article(imported[p["id"]]) or {}).get("paused")),
             }
             for p in posts
             if p.get("publication_id") in (None, link["publication_id"])
@@ -770,7 +779,17 @@ def create_app(
         except SubstackError as exc:
             raise HTTPException(502, str(exc)) from None
         created, skipped = [], []
+        imported = db.substack_imports(writer["id"])
         for post_id in dict.fromkeys(body.post_ids):
+            if post_id in imported:
+                # Imported before: a paused post (Substack was disconnected) goes back on sale, sales intact.
+                article = db.article(imported[post_id])
+                if article and article["paused"]:
+                    db.update_article(article["id"], {"paused": False, "price_usd_micros": price})
+                    created.append({**listing(db.article(article["id"])), "post_id": post_id})
+                else:
+                    skipped.append({"id": post_id, "reason": "Already imported."})
+                continue
             summary = listed.get(post_id)
             if not summary or summary.get("publication_id") not in (None, link["publication_id"]):
                 skipped.append({"id": post_id, "reason": "Not one of your recent posts."})

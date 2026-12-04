@@ -44,9 +44,9 @@ def writer_sources(db: Database, writer_id: str, pieces: list[dict]) -> list[dic
     by_id = {p["id"]: {**p, "last_read_at": last.get(p["id"])} for p in pieces}
     taken: set[str] = set()
 
-    def source(key, platform, name, detail, *, manage_url, add_label, connected_as=None):
+    def source(key, platform, name, detail, *, manage_url, add_label, connected_as=None, connected=True):
         return {"key": key, "platform": platform, "name": name, "detail": detail, "connected_as": connected_as,
-                "manage_url": manage_url, "add_label": add_label, "listings": []}
+                "connected": connected, "manage_url": manage_url, "add_label": add_label, "listings": []}
 
     servers: dict[str, dict] = {}
     for link in db.discord_links(writer_id):
@@ -59,9 +59,9 @@ def writer_sources(db: Database, writer_id: str, pieces: list[dict]) -> list[dic
         piece = by_id.get(row["article_id"])
         if row["writer_id"] != writer_id or not piece:
             continue
-        server = servers.setdefault(row["guild_id"], source(
-            f"discord:{row['guild_id']}", "discord", row["meta"]["community"], "Connected",
-            manage_url=f"/upload/discord?server={row['guild_id']}", add_label="List another channel",
+        server = servers.setdefault(row["guild_id"], source(  # listed before, then disconnected
+            f"discord:{row['guild_id']}", "discord", row["meta"]["community"], "Disconnected",
+            manage_url="/upload/discord", add_label="Reconnect", connected=False,
         ))
         server["listings"].append({**piece, "kind": "channel", "window_days": row["window_days"],
                                    "delay_hours": row["delay_hours"], "channel_id": row["channel_id"]})
@@ -71,9 +71,11 @@ def writer_sources(db: Database, writer_id: str, pieces: list[dict]) -> list[dic
     link = db.substack_link(writer_id)
     imported = db.substack_imports(writer_id)
     if (link and link["verified_at"]) or imported:
+        verified = bool(link and link["verified_at"])
         substack = source(
             "substack", "substack", link["publication_name"] if link else "Substack",
-            f"@{link['handle']}" if link else "Imported posts", manage_url="/upload/substack", add_label="Import more posts",
+            f"@{link['handle']}" if verified else "Disconnected", manage_url="/upload/substack",
+            add_label="Import more posts" if verified else "Reconnect", connected=verified,
         )
         for article_id in imported.values():
             if article_id in by_id:
@@ -119,6 +121,13 @@ def sources_routes(db: Database, channels: DiscordChannels, listing: Callable[[d
                 raise HTTPException(422, "Choose at least one agent, or * for any.")
             changes["allowed_agents"] = ["*"] if "*" in agents else agents
         if body.paused is not None:
+            if body.paused is False and article["paused"]:
+                channel = db.discord_listing(article_id)
+                if channel and not db.discord_link(writer["id"], channel["guild_id"]):
+                    raise HTTPException(409, "Connect this Discord server again to put its channels back on sale.")
+                link = db.substack_link(writer["id"])
+                if article_id in db.substack_imports(writer["id"]).values() and not (link and link["verified_at"]):
+                    raise HTTPException(409, "Connect your Substack again to put its posts back on sale.")
             changes["paused"] = body.paused
         notice = None
         window = body.window_days is not None or body.delay_hours is not None

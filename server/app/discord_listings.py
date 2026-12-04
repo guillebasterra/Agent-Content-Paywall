@@ -197,6 +197,8 @@ class DiscordChannels:
             return
         now = self.clock()
         for listing in self.db.discord_listings(stale_before=iso(now - META_TTL)):
+            if not self.db.discord_link(listing["writer_id"], listing["guild_id"]):
+                continue  # disconnected: Toll Gate stops reading the channel
             article_id = listing["article_id"]
             with self._lock:
                 tried = self._tried.get(article_id)

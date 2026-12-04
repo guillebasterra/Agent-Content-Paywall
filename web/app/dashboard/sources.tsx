@@ -192,7 +192,12 @@ export function ConnectPicker({ requested, onRequested, onClose }: {
 type Preview = { messages: number; messages_read: number; authors: number; tickers: string[]; body: string; window_start: string; window_end: string };
 
 /** One listing in the panel: a summary line, and an editor that opens in place. */
-function ListingRow({ listing, guildId, onSaved }: { listing: Listing; guildId: string | null; onSaved: () => void }) {
+function ListingRow({ listing, guildId, onSaved, locked = false }: {
+  listing: Listing;
+  guildId: string | null;
+  onSaved: () => void;
+  locked?: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(listing.title);
   const [abstract, setAbstract] = useState(listing.abstract);
@@ -266,8 +271,8 @@ function ListingRow({ listing, guildId, onSaved }: { listing: Listing; guildId: 
           <span><span className="strong">{usd(listing.earned_usd_micros)}</span> <span className="muted small">earned</span></span>
           <span className="muted small">{readsLabel(listing.reads)} · {usd(listing.price_usd_micros)} a read</span>
         </span>
-        <label className="switch" title={listing.paused ? "Paused: agents can't find or buy it" : "Live: agents can buy it"}>
-          <input type="checkbox" checked={!listing.paused} disabled={busy} onChange={(e) => save({ paused: !e.target.checked })} />
+        <label className="switch" title={locked ? "Connect the source again to put it back on sale" : listing.paused ? "Paused: agents can't find or buy it" : "Live: agents can buy it"}>
+          <input type="checkbox" checked={!listing.paused} disabled={busy || locked} onChange={(e) => save({ paused: !e.target.checked })} />
           <span className="switch-track" aria-hidden="true" />
           <span className="switch-label small">{listing.paused ? "Paused" : "Live"}</span>
         </label>
@@ -343,6 +348,64 @@ function ListingRow({ listing, guildId, onSaved }: { listing: Listing; guildId: 
   );
 }
 
+const OFF_SALE: Record<"discord" | "substack", string> = {
+  discord: "Its channels leave the catalog right away, so agents can't find or buy them. Your balance, sales and receipts stay. Toll Gate's bot stays in the server until you remove it in Discord.",
+  substack: "Its posts leave the catalog right away, so agents can't find or buy them. Your balance, sales and receipts stay. To connect again, you verify with a new code in your Substack bio.",
+};
+
+/** Disconnect a Discord server or Substack, after a confirmation. Connected again, the same listings come back. */
+function Disconnect({ source, onDone }: { source: Source; onDone: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (source.platform === "files") return null;
+  const platform = source.platform;
+
+  async function disconnect() {
+    setBusy(true);
+    setError("");
+    const path = platform === "discord" ? `/me/discord/servers/${encodeURIComponent(source.key.split(":")[1])}` : "/me/substack";
+    const response = await writerFetch(path, { method: "DELETE" }).catch(() => null);
+    setBusy(false);
+    if (!response) return setError("The backend can't be reached right now.");
+    if (!response.ok) return setError(await errorMessage(response));
+    setAsking(false);
+    onDone();
+  }
+
+  if (!source.connected) {
+    return (
+      <div className="disconnect disconnect-off" role="status">
+        <p>
+          <strong>Disconnected.</strong> Nothing here is for sale. Your sales and receipts are kept.
+        </p>
+        <Link href={source.manage_url} className="button button-small button-outline">
+          Connect {platform === "discord" ? "Discord" : "Substack"} again
+        </Link>
+      </div>
+    );
+  }
+  return asking ? (
+    <div className="disconnect disconnect-ask" role="alertdialog" aria-labelledby="disconnect-q">
+      <p id="disconnect-q"><strong>Disconnect {source.name}?</strong> {OFF_SALE[platform]}</p>
+      <div className="listing-actions">
+        <button type="button" className="button button-small button-danger" disabled={busy} onClick={disconnect}>
+          {busy ? "Disconnecting…" : "Disconnect"}
+        </button>
+        <button type="button" className="button button-small button-outline" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+        {error && <span className="muted small" role="status">{error}</span>}
+      </div>
+    </div>
+  ) : (
+    <div className="disconnect">
+      <p className="muted small">
+        {source.connected_as ? `Connected as ${source.connected_as}` : `Connected · ${source.detail}`}
+      </p>
+      <button type="button" className="button button-small button-outline" onClick={() => setAsking(true)}>Disconnect</button>
+    </div>
+  );
+}
+
 /** A source opened up, beside the stack: what it is, every listing with its controls, and its own reads. */
 export function SourceDetail({ source, reads, now, fresh, onClose, onChanged }: {
   source: Source;
@@ -368,11 +431,12 @@ export function SourceDetail({ source, reads, now, fresh, onClose, onChanged }: 
           <div className="drawer-names">
             <h2 id="detail-h" className="dialog-title">{source.name}</h2>
             <span className="muted small">
-              {KIND[source.platform]} · {source.detail}{source.connected_as ? ` · connected as ${source.connected_as}` : ""}
+              {KIND[source.platform]} · {source.detail}
             </span>
           </div>
           <button type="button" className="icon-button" aria-label="Back to all sources" onClick={onClose}>×</button>
         </div>
+        <Disconnect source={source} onDone={onChanged} />
 
         <div className="drawer-stats">
           <span><span className="drawer-stat">{usd(source.earned_usd_micros)}</span><span className="muted small">earned</span></span>
@@ -383,7 +447,7 @@ export function SourceDetail({ source, reads, now, fresh, onClose, onChanged }: 
         <section className="drawer-section" aria-labelledby="listings-h">
           <div className="drawer-section-head">
             <h3 id="listings-h" className="section-title">What agents can buy</h3>
-            <Link href={source.manage_url} className="link-button small">+ {source.add_label}</Link>
+            {source.connected && <Link href={source.manage_url} className="link-button small">+ {source.add_label}</Link>}
           </div>
           {source.listings.length === 0 ? (
             <p className="muted">
@@ -392,7 +456,7 @@ export function SourceDetail({ source, reads, now, fresh, onClose, onChanged }: 
           ) : (
             <ul className="listings">
               {source.listings.map((listing) => (
-                <ListingRow key={listing.id} listing={listing} onSaved={onChanged}
+                <ListingRow key={listing.id} listing={listing} onSaved={onChanged} locked={!source.connected}
                   guildId={source.platform === "discord" ? source.key.split(":")[1] : null} />
               ))}
             </ul>

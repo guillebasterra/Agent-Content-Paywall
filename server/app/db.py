@@ -401,6 +401,17 @@ class Database:
                 (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), readers, writer_id),
             )
 
+    def remove_substack_link(self, writer_id: str) -> list[str]:
+        """Disconnect Substack: forget the verified account and take the imported posts off sale.
+        The posts stay (paused), with their sales and receipts; verifying again can relist them."""
+        with self._conn() as c:
+            rows = c.execute("SELECT article_id FROM substack_imports WHERE writer_id = ?", (writer_id,)).fetchall()
+            ids = [r["article_id"] for r in rows]
+            for article_id in ids:
+                c.execute("UPDATE articles SET paused = 1 WHERE id = ?", (article_id,))
+            c.execute("DELETE FROM substack_links WHERE writer_id = ?", (writer_id,))
+        return ids
+
     def substack_imports(self, writer_id: str) -> dict[int, str]:
         """Post id → article id, for this writer's imported posts."""
         with self._conn() as c:
@@ -447,6 +458,24 @@ class Database:
                 "SELECT * FROM discord_links WHERE writer_id = ? ORDER BY created_at DESC, guild_name", (writer_id,)
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def remove_discord_link(self, writer_id: str, guild_id: str) -> list[str]:
+        """Disconnect a server: forget the writer's right to sell it and take its channels off sale.
+        The listings stay (paused), with their sales and receipts, so connecting again can relist them."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT article_id FROM discord_listings WHERE writer_id = ? AND guild_id = ?", (writer_id, guild_id)
+            ).fetchall()
+            ids = [r["article_id"] for r in rows]
+            for article_id in ids:
+                c.execute("UPDATE articles SET paused = 1 WHERE id = ?", (article_id,))
+            c.execute("DELETE FROM discord_links WHERE writer_id = ? AND guild_id = ?", (writer_id, guild_id))
+        return ids
+
+    def discord_listing_for_channel(self, channel_id: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM discord_listings WHERE channel_id = ?", (channel_id,)).fetchone()
+        return {**dict(row), "meta": json.loads(row["meta"])} if row else None
 
     def discord_link(self, writer_id: str, guild_id: str) -> dict | None:
         with self._conn() as c:

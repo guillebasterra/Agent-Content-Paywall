@@ -392,3 +392,10 @@ a.picker-tile:hover { border-color: var(--border); background: var(--wash-2); }
   .source-stack { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
   .source-stack .source-card { flex: 0 0 240px; }
 }
+
+/* Disconnect a source: one hairline bar under the panel head; the confirmation opens in place. */
+.disconnect { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 28px 20px; padding: 12px 0; border-top: 1px solid var(--hairline); }
+.disconnect p { margin: 0; flex: 1; min-width: 240px; font-size: 14px; color: var(--body); }
+.disconnect-ask, .disconnect-off { padding: 14px 16px; border: 1px solid var(--hairline); border-radius: 12px; background: #fff4ed; }
+.disconnect-off { background: #f7f7f4; }
+.button-danger { border-color: var(--accent-text); background: var(--accent-text); color: #ffffff; }

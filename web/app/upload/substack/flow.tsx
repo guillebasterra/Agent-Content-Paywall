@@ -27,6 +27,8 @@ type Post = {
   audience: string;
   importable: boolean;
   article_id: string | null;
+  /** Imported before, then Substack was disconnected: publishing it again puts the same listing back on sale. */
+  paused: boolean;
 };
 
 type Imported = { created: { id: string; post_id: number }[]; skipped: { id: number; reason: string }[] };
@@ -40,6 +42,11 @@ const PREVIEWS = [
 function postDate(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** A post you can publish now: a free post not on Toll Gate yet, or one of yours paused by a disconnect. */
+function publishable(post: Post): boolean {
+  return post.importable && (!post.article_id || post.paused);
 }
 
 export default function SubstackImport() {
@@ -82,7 +89,7 @@ export default function SubstackImport() {
     call("/me/substack/posts").then((data) => {
       if (!data) return;
       setPosts(data.posts);
-      setSelected(new Set(data.posts.filter((p: Post) => p.importable && !p.article_id).map((p: Post) => p.id)));
+      setSelected(new Set(data.posts.filter((p: Post) => publishable(p)).map((p: Post) => p.id)));
     });
   }, [verified, call]);
 
@@ -118,7 +125,7 @@ export default function SubstackImport() {
     if (data) {
       setResult(data);
       const done = new Map<number, string>((data as Imported).created.map((a) => [a.post_id, a.id]));
-      setPosts((current) => current?.map((p) => (done.has(p.id) ? { ...p, article_id: done.get(p.id)! } : p)) ?? null);
+      setPosts((current) => current?.map((p) => (done.has(p.id) ? { ...p, article_id: done.get(p.id)!, paused: false } : p)) ?? null);
       setSelected(new Set());
     }
     setBusy(false);
@@ -140,7 +147,7 @@ export default function SubstackImport() {
     });
   }
 
-  const importable = posts?.filter((p) => p.importable && !p.article_id) ?? [];
+  const importable = posts?.filter(publishable) ?? [];
   const step = !status ? 0 : !status.linked || editing ? 1 : !status.verified ? 2 : 3;
 
   return (
@@ -267,7 +274,7 @@ export default function SubstackImport() {
                     </p>
                     <ul className="substack-posts">
                       {posts.map((post) => {
-                        const disabled = !post.importable || Boolean(post.article_id);
+                        const disabled = !publishable(post);
                         return (
                           <li key={post.id}>
                             <label className={disabled ? "substack-post substack-post-off" : "substack-post"}>
@@ -280,7 +287,7 @@ export default function SubstackImport() {
                                 </span>
                               </span>
                               <span className="substack-post-tag mono">
-                                {post.article_id ? (
+                                {post.article_id && post.paused ? "Paused · publish again" : post.article_id ? (
                                   <Link href={`/articles/${encodeURIComponent(post.article_id)}`}>On Toll Gate</Link>
                                 ) : post.audience === "only_paid" || post.audience === "founding" ? "Paid on Substack" : !post.importable ? "Not a written post" : "Free"}
                               </span>
