@@ -75,7 +75,10 @@ DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
 DISCORD_REDIRECT_URL = os.getenv("DISCORD_REDIRECT_URL", "").strip() or f"{WEB_URL}/upload/discord/callback"
 # Webhooks whose posts count as people (every other bot and webhook is dropped). For simulated demo
 # chatter posted by scripts/discord_seed.py. Comma-separated webhook ids.
-DISCORD_TRUSTED_WEBHOOK_IDS = frozenset(
+# The seed webhook in Tollgate Investor Community #stock-research (re-seeded Dec 4) is built in, so the
+# deployed API keeps the demo chatter without the env var. A webhook id is not a secret; its URL is.
+DEMO_SEED_WEBHOOK_IDS = frozenset({"1578297816801873940"})
+DISCORD_TRUSTED_WEBHOOK_IDS = DEMO_SEED_WEBHOOK_IDS | frozenset(
     part.strip() for part in os.getenv("DISCORD_TRUSTED_WEBHOOK_IDS", "").split(",") if part.strip()
 )
 
