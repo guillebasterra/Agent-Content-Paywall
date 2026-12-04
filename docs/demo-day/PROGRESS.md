@@ -8,7 +8,7 @@ Started 01:45 ET. Live site: web `https://tollgate-omega.vercel.app` (Vercel), A
 - [x] Step 3: Disconnect and reconnect (Discord, Substack) on a test account
 - [x] Step 4: What we ask Claude, and what comes back → `AGENT_BEHAVIOR.md`
 - [x] Step 5: The demo plan → `DEMO_PLAN.md`
-- [ ] Step 6: Summary → `SUMMARY.md`
+- [x] Step 6: Summary → `SUMMARY.md`
 
 ## Starting state (read-only checks, 01:45)
 - `main` = `5f93d6b` (Railway and Vercel both green on it).
@@ -69,3 +69,6 @@ Started 01:45 ET. Live site: web `https://tollgate-omega.vercel.app` (Vercel), A
 
 ### Step 5 (done 02:40)
 - `DEMO_PLAN.md`: a 4-minute flow (owner side live with disconnect and reconnect, then the agent buy, then the dashboard), the prompts, tabs, morning rehearsal, and a fallback table. Each beat cites B1–B9 / V1–V3.
+
+### Step 6 (done 02:45)
+- `SUMMARY.md` written. Final state checked in the database: Guillermo has 4 purchases and a $0.08 ledger balance, Discord connected, `#stock-research` live (1 day / 0 h), Substack verified, no paused articles. Final demo path after the docs deploy: clean twice, balance $0.08, 12 kept of 15.
