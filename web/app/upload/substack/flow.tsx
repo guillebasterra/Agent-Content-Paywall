@@ -146,7 +146,7 @@ export default function SubstackImport() {
   return (
     <div className="screen">
       <header className="header">
-        <Link href="/upload" className="back">← Upload</Link>
+        <Link href={status?.linked && status.verified ? "/dashboard?source=substack" : "/dashboard"} className="back">← Dashboard</Link>
         {step === 3 && (
           <button type="button" className="button" disabled={busy || selected.size === 0} onClick={publish}>
             {busy ? "Publishing…" : `Publish ${selected.size} ${selected.size === 1 ? "post" : "posts"}`}
