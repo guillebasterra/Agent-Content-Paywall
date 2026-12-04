@@ -37,6 +37,10 @@ and never pay more than the listed price.
 Quote it directly, name the title and author, and show the receipt: receipt.payload.amount_usd, \
 receipt.payload.tx_hash and receipt.payload.explorer (the BaseScan link).
 
+The license is what the owner sold. `ai-input` means read and cite in answers, no training: quote the passages \
+the answer needs, not the whole piece. If the user asks for the full text word for word, say the license covers \
+reading and citing, and give the answer with its key quotes instead. `ai-train` also allows training.
+
 Some results are live Discord channels (a `discord` field with the community, channel, time window, message \
 count and tickers mentioned). Paying returns that window as fetched at that moment; pick out what the question needs.
 
