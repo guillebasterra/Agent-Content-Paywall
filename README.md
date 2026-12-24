@@ -2,11 +2,11 @@
 
 Pay-per-read access for AI agents. Owners of gated content (a Discord community, a Substack, their own files) sell it one read at a time; agents pay a few cents in USDC over [x402](https://x402.org) and get the content back with a signed receipt.
 
-[Owner site](https://tollgate-omega.vercel.app) · [Agent setup](docs/AGENT_SETUP.md) · [`/llms.txt`](https://tollgate-production-55166a8d.up.railway.app/llms.txt)
+> The hosted site and API went offline in December 2026. The code still runs on your own machine: see [Run it locally](#run-it-locally).
 
 ![Owner dashboard with a Discord server, a Substack and files as sources, and the log of agent reads, each with the question the agent was answering](docs/readme/dashboard.png)
 
-<sub>The owner dashboard on the live site. Every row in the access log is a real paid read on Base mainnet.</sub>
+<sub>The owner dashboard, captured while the hosted site was up. Every row in the access log is a real paid read on Base mainnet.</sub>
 
 ## What it does
 
@@ -67,7 +67,7 @@ Owners can edit, reprice or pause any listing. Disconnecting a source takes its 
 
 ## What the agent sends and gets back
 
-A real run against the live server. Asked *"What's the Tollgate Investor Community saying about NVDA today?"*, Claude found the Discord listing, paid $0.02 and answered from that day's window (the channel is a demo community whose chatter was seeded for testing):
+A real run against the hosted server, before it went offline. Asked *"What's the Tollgate Investor Community saying about NVDA today?"*, Claude found the Discord listing, paid $0.02 and answered from that day's window (the channel is a demo community whose chatter was seeded for testing):
 
 > The community is cautiously long NVDA: most are holding, not adding, and watching hyperscaler capex (source: "Tollgate Investor Community · #stock-research", Guillermo Basterra, last 24 hours).
 > - **Guillermo Basterra:** "The debate isn't demand, it's how long hyperscaler capex keeps growing at this pace."
@@ -79,7 +79,7 @@ More runs, prompts and limits: [docs/demo-day/AGENT_BEHAVIOR.md](docs/demo-day/A
 
 - **The question travels with the payment** as `X-Agent-Purpose`. It's stored with the purchase, signed into the receipt and shown to the owner.
 - **Read and cite.** Listings are licensed `ai-input`: an agent may answer from the text and quote it, not train on it. The MCP server tells agents this, so asked for a whole piece word for word, Claude quotes the relevant parts and explains why instead of pasting it.
-- **Receipts are checkable.** Each covers the listing, amount, Base transaction, payer, agent, question, license and `content_hash` (sha256 of the exact body delivered); for Discord, also the window read and whether it came live. Verify against [`/.well-known/tollgate-receipt-key`](https://tollgate-production-55166a8d.up.railway.app/.well-known/tollgate-receipt-key).
+- **Receipts are checkable.** Each covers the listing, amount, Base transaction, payer, agent, question, license and `content_hash` (sha256 of the exact body delivered); for Discord, also the window read and whether it came live. Verify against the server's `/.well-known/tollgate-receipt-key`.
 
 The challenge an agent receives:
 
@@ -147,17 +147,17 @@ Design notes:
 - Paid text never reaches the browser.
 - 509 server tests run on both SQLite and Postgres, with fake Discord, Substack and facilitators and the official x402 client signing real EIP-3009 authorizations with throwaway keys; 8 more cover the stdio MCP.
 
-Other rails behind the same `PaymentRail` interface, not used on the live site: x402 on the XRP Ledger testnet, and Stripe-funded prepaid credit (test mode).
+Other rails behind the same `PaymentRail` interface, not used on the hosted site: x402 on the XRP Ledger testnet, and Stripe-funded prepaid credit (test mode).
 
 ## Try it with Claude
 
-You need Claude Desktop, Coinbase's payments-mcp with a little USDC on Base, and this custom connector:
+The hosted API is offline, so you need to run the server yourself (below) and give it a public https address with `make tunnel`, then restart `make server`. Use `AUTH_MODE=supabase` for this, because demo mode leaves the owner routes open to anyone with the address. You also need Claude Desktop, Coinbase's payments-mcp with a little USDC on Base, and a custom connector pointing at your server:
 
 ```
-https://tollgate-production-55166a8d.up.railway.app/mcp
+https://<your-tunnel>/mcp
 ```
 
-Setup takes about ten minutes: [docs/AGENT_SETUP.md](docs/AGENT_SETUP.md). Other agents can start from [`/llms.txt`](https://tollgate-production-55166a8d.up.railway.app/llms.txt).
+The steps are in [docs/AGENT_SETUP.md](docs/AGENT_SETUP.md); use your own address wherever it shows the old hosted one. Other agents can start from `/llms.txt` on your server.
 
 ## Run it locally
 
